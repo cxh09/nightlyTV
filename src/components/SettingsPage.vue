@@ -73,6 +73,17 @@
       </div>
     </section>
 
+    <section v-if="hasCacheApi">
+      <h3>存储</h3>
+      <div class="row">
+        <div class="info">
+          <div class="name">云端视频缓存</div>
+          <div class="desc">{{ cacheDesc }}</div>
+        </div>
+        <button class="btn-clear" :disabled="!hasCache" @click="clearCache">清除缓存</button>
+      </div>
+    </section>
+
     <section>
       <h3>显示</h3>
       <div class="row">
@@ -171,6 +182,7 @@ const nowTick = ref(Date.now())
 let tickIv = null
 onMounted(() => {
   tickIv = setInterval(() => (nowTick.value = Date.now()), 1000)
+  refreshCache()
 })
 onBeforeUnmount(() => clearInterval(tickIv))
 const timerRemain = computed(() => {
@@ -213,6 +225,31 @@ const recordDesc = computed(() => {
 function clearRecord() {
   clearPlaybackRecord()
   record.value = readPlaybackRecord()
+}
+
+/* ---------- 云端视频缓存：展示占用与一键清除（仅 Electron 云端能力可用） ---------- */
+const api = typeof window !== 'undefined' ? window.electronAPI : null
+const hasCacheApi = !!api?.clearCache
+const cacheInfo = ref({ size: 0, count: 0 })
+const hasCache = computed(() => cacheInfo.value.count > 0)
+const fmtSize = (n) => {
+  if (!n) return '0 MB'
+  if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(2) + ' GB'
+  if (n >= 1024 ** 2) return (n / 1024 ** 2).toFixed(1) + ' MB'
+  return (n / 1024).toFixed(0) + ' KB'
+}
+const cacheDesc = computed(() =>
+  hasCache.value
+    ? `已缓存 ${cacheInfo.value.count} 个视频（共 ${fmtSize(cacheInfo.value.size)}）：看过的部分存本地，续播/回看不重复耗流量`
+    : '云端视频边播边自动缓存，看过的部分会留在本地',
+)
+async function refreshCache() {
+  if (!hasCacheApi) return
+  cacheInfo.value = (await api?.cloudCacheInfo?.()) || { size: 0, count: 0 }
+}
+async function clearCache() {
+  await api?.clearCache?.()
+  await refreshCache()
 }
 </script>
 

@@ -2,6 +2,7 @@
 const { app, BrowserWindow, Menu, ipcMain, protocol, net, dialog, Tray, nativeImage } = require('electron')
 const path = require('path')
 const fs = require('fs/promises')
+const crypto = require('crypto')
 const { pathToFileURL } = require('url')
 const COS = require('cos-nodejs-sdk-v5')
 
@@ -17,10 +18,187 @@ const CLOUD = {
 let cosClient = null
 const getCos = () => (cosClient ||= new COS({ SecretId: CLOUD.SecretId, SecretKey: CLOUD.SecretKey }))
 
+// 云端视频边播边缓存：userData/video-cache，按 cloudKey 哈希命名。
+// 播放器请求哪段字节就从 COS 取哪段并落盘（.idx.json 记录已缓存区间），
+// 下次从断点续播时命中已缓存段直接本地返回，只拉未看过的部分（省流量）。
+let CACHE_DIR = null
+const getCacheDir = () => (CACHE_DIR ||= path.join(app.getPath('userData'), 'video-cache'))
+const cacheBaseFor = (key) => {
+  const ext = path.extname(String(key).split('?')[0]) || '.mp4'
+  const hash = crypto.createHash('md5').update(String(key)).digest('hex')
+  return { file: path.join(getCacheDir(), hash + ext), idx: path.join(getCacheDir(), hash + '.idx.json') }
+}
+
+const CHUNK = 4 * 1024 * 1024 // 开放区间单次最多预取 4MB，按播放进度渐进缓存
+
+// 内存元数据：key -> { total, ranges:[[start,endInclusive],...] }（按区间合并）
+const cacheMeta = new Map()
+// 每个 key 串行处理并发范围请求，避免重复拉取与索引竞争
+const cacheLocks = new Map()
+function withLock(key, fn) {
+  const prev = cacheLocks.get(key) || Promise.resolve()
+  const run = prev.then(fn, fn)
+  cacheLocks.set(key, run.then(() => {}, () => {}))
+  return run
+}
+
+// 将 [s,e] 并入有序区间列表并合并相邻/重叠段
+function mergeRanges(ranges, s, e) {
+  const out = []
+  let ns = s, ne = e
+  for (const [a, b] of ranges) {
+    if (b + 1 < ns - 0 || a > ne + 1) { out.push([a, b]); continue }
+    ns = Math.min(ns, a); ne = Math.max(ne, b)
+  }
+  out.push([ns, ne])
+  return out.sort((x, y) => x[0] - y[0])
+}
+// 返回 [s,e] 中尚未被 ranges 覆盖的缺口区间
+function missingRanges(ranges, s, e) {
+  const gaps = []
+  let cur = s
+  for (const [a, b] of ranges) {
+    if (b < cur) continue
+    if (a > e) break
+    if (a > cur) { gaps.push([cur, Math.min(a - 1, e)]); }
+    cur = Math.max(cur, b + 1)
+    if (cur > e) break
+  }
+  if (cur <= e) gaps.push([cur, e])
+  return gaps
+}
+
+async function loadMeta(key) {
+  if (cacheMeta.has(key)) return cacheMeta.get(key)
+  const { idx } = cacheBaseFor(key)
+  let m = { total: 0, ranges: [] }
+  try {
+    const j = JSON.parse(await fs.readFile(idx, 'utf8'))
+    if (j && typeof j.total === 'number') m = { total: j.total, ranges: j.ranges || [] }
+  } catch { /* 无索引，视为空 */ }
+  cacheMeta.set(key, m)
+  return m
+}
+async function saveMeta(key, m) {
+  const { idx } = cacheBaseFor(key)
+  await fs.writeFile(idx, JSON.stringify(m)).catch(() => {})
+}
+
+// 从 COS 抓取 [start,end] 并写入文件对应偏移，更新区间索引
+async function fetchAndStore(key, start, end) {
+  const url = await signUrl(key)
+  if (!url) throw new Error('签名失败')
+  const res = await net.fetch(url, { headers: { range: `bytes=${start}-${end}` } })
+  if (res.status !== 206 && res.status !== 200) throw new Error('拉取失败 ' + res.status)
+  const buf = Buffer.from(await res.arrayBuffer())
+  if (!buf.length) return null
+  const { file } = cacheBaseFor(key)
+  await fs.mkdir(getCacheDir(), { recursive: true })
+  let fh
+  try { fh = await fs.open(file, 'r+') }
+  catch { await fs.writeFile(file, ''); fh = await fs.open(file, 'r+') }
+  try { await fh.write(buf, 0, buf.length, start) } finally { await fh.close() }
+  return buf.length
+}
+
+// 保证 [start,end] 全部落到磁盘缓存：算缺口→逐段拉取→合并区间并持久化
+async function ensureRegion(key, start, end) {
+  const m = await loadMeta(key)
+  const gaps = missingRanges(m.ranges, start, end)
+  for (const [a, b] of gaps) {
+    const wrote = await fetchAndStore(key, a, b)
+    if (wrote == null) throw new Error('空响应')
+    m.ranges = mergeRanges(m.ranges, a, b)
+  }
+  await saveMeta(key, m)
+  return m
+}
+
+// 查询文件总大小（用 bytes=0-0 拿 content-range 的 total，同时缓存首字节）
+async function discoverTotal(key) {
+  const url = await signUrl(key)
+  if (!url) throw new Error('签名失败')
+  const res = await net.fetch(url, { headers: { range: 'bytes=0-0' } })
+  const cr = res.headers.get('content-range')
+  const total = cr ? Number(cr.split('/')[1]) : 0
+  const buf = Buffer.from(await res.arrayBuffer())
+  const { file } = cacheBaseFor(key)
+  await fs.mkdir(getCacheDir(), { recursive: true })
+  let fh
+  try { fh = await fs.open(file, 'r+') }
+  catch { await fs.writeFile(file, ''); fh = await fs.open(file, 'r+') }
+  try { await fh.write(buf, 0, buf.length, 0) } finally { await fh.close() }
+  const m = await loadMeta(key)
+  m.total = total
+  m.ranges = mergeRanges(m.ranges, 0, buf.length - 1)
+  await saveMeta(key, m)
+  return m
+}
+
+const MAX_SPAN = 16 * 1024 * 1024 // 单次响应最多返 16MB，限制内存占用与一次性拉取
+function ctypeFor(key) {
+  const ext = (path.extname(String(key).split('?')[0]) || '.mp4').toLowerCase()
+  return ({
+    '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm',
+    '.mov': 'video/quicktime', '.mkv': 'video/x-matroska',
+  })[ext] || 'video/mp4'
+}
+
+// 处理一次（可能的）范围请求：确定区间→保证已缓存→从本地文件读回并回 206
+async function serveCloudRange(key, rangeHeader) {
+  let m = await loadMeta(key)
+  if (!m.total) m = await discoverTotal(key)
+  const total = m.total
+  if (!total) throw new Error('无法确定文件大小')
+
+  let start = 0
+  let end = total - 1
+  const mt = rangeHeader && /bytes=(\d*)-(\d*)/.exec(rangeHeader)
+  if (mt && (mt[1] || mt[2])) {
+    if (mt[1] === '') {
+      const n = Number(mt[2]); start = Math.max(0, total - n); end = total - 1
+    } else {
+      start = Number(mt[1])
+      end = mt[2] ? Number(mt[2]) : start + CHUNK - 1
+      end = Math.min(end, total - 1)
+    }
+  } else {
+    end = Math.min(CHUNK - 1, total - 1) // 无 Range：返回首块，避免整片下载
+  }
+  if (end - start + 1 > MAX_SPAN) end = start + MAX_SPAN - 1
+  if (start > end || start >= total) {
+    return new Response(null, { status: 416, headers: { 'content-range': `bytes */${total}` } })
+  }
+
+  await ensureRegion(key, start, end)
+
+  const { file } = cacheBaseFor(key)
+  const len = end - start + 1
+  const buf = Buffer.alloc(len)
+  const fh = await fs.open(file, 'r')
+  try { await fh.read(buf, 0, len, start) } finally { await fh.close() }
+  return new Response(buf, {
+    status: 206,
+    headers: {
+      'content-type': ctypeFor(key),
+      'content-length': String(len),
+      'content-range': `bytes ${start}-${end}/${total}`,
+      'accept-ranges': 'bytes',
+      'access-control-allow-origin': '*',
+      'cache-control': 'no-store',
+    },
+  })
+}
+
 // 自定义 media 协议：以流式 + Range 支持向渲染端提供本地视频文件
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'media',
+    privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true },
+  },
+  {
+    // 云端视频边播边缓存协议：cloudcache://localhost/<逐段编码的 COS key>
+    scheme: 'cloudcache',
     privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true },
   },
 ])
@@ -167,6 +345,21 @@ app.whenReady().then(() => {
     return out
   })
 
+  // cloudcache://localhost/<逐段编码的 COS key> → 按字节范围读穿缓存（边播边存，命中段不再拉云端）
+  protocol.handle('cloudcache', async (request) => {
+    const key = new URL(request.url).pathname
+      .split('/')
+      .filter(Boolean)
+      .map((s) => decodeURIComponent(s))
+      .join('/')
+    if (!key) return new Response('Bad Request', { status: 400 })
+    try {
+      return await withLock(key, () => serveCloudRange(key, request.headers.get('range')))
+    } catch {
+      return new Response('Upstream Error', { status: 502 })
+    }
+  })
+
   registerLibraryIpc()
   registerCloudIpc()
 
@@ -285,6 +478,17 @@ async function listAllKeys(prefix) {
   return keys
 }
 
+// 为单个 key 生成预签名 GET URL（封面小图 / 边播边缓存的拉取源）
+function signUrl(key) {
+  if (!key) return Promise.resolve(null)
+  return new Promise((res) =>
+    getCos().getObjectUrl(
+      { Bucket: CLOUD.Bucket, Region: CLOUD.Region, Key: key, Expires: 3600 },
+      (err, d) => res(err ? null : String(d.Url).replace(/^http:/, 'https:')),
+    ),
+  )
+}
+
 function registerCloudIpc() {
   ipcMain.handle('cloud:scan', async () => {
     const prefix = CLOUD.Prefix
@@ -322,14 +526,50 @@ function registerCloudIpc() {
   })
 
   // 为单个 key 生成预签名 GET URL（封面小图 / 点击时才取视频）
-  ipcMain.handle('cloud:sign', async (_e, key) => {
-    if (!key) return null
-    return new Promise((res) =>
-      getCos().getObjectUrl(
-        { Bucket: CLOUD.Bucket, Region: CLOUD.Region, Key: key, Expires: 3600 },
-        (err, d) => res(err ? null : String(d.Url).replace(/^http:/, 'https:')),
-      ),
-    )
+  ipcMain.handle('cloud:sign', (_e, key) => signUrl(key))
+
+  // 缓存概况：占用字节与已缓存视频数（索引文件不计入个数），供设置页展示
+  ipcMain.handle('cloud:cache-info', async () => {
+    const dir = getCacheDir()
+    let size = 0
+    let count = 0
+    try {
+      for (const name of await fs.readdir(dir)) {
+        if (name.endsWith('.idx.json')) continue
+        try {
+          const s = await fs.stat(path.join(dir, name))
+          size += s.size
+          count++
+        } catch {
+          /* 跳过 */
+        }
+      }
+    } catch {
+      /* 目录不存在 */
+    }
+    return { size, count, path: dir }
+  })
+
+  // 清除全部缓存（含索引与临时文件），重置内存元数据，返回释放字节数
+  ipcMain.handle('cloud:clear-cache', async () => {
+    const dir = getCacheDir()
+    let freed = 0
+    try {
+      for (const name of await fs.readdir(dir)) {
+        const f = path.join(dir, name)
+        try {
+          freed += (await fs.stat(f)).size
+        } catch {
+          /* 忽略 */
+        }
+        await fs.rm(f, { force: true, recursive: true }).catch(() => {})
+      }
+    } catch {
+      /* 目录不存在 */
+    }
+    cacheMeta.clear()
+    cacheLocks.clear()
+    return { freed }
   })
 }
 

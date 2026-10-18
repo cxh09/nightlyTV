@@ -55,7 +55,7 @@ import { ref, computed, reactive, watch, nextTick, onMounted, onBeforeUnmount } 
 import { useRouter } from 'vue-router'
 import Artplayer from 'artplayer'
 import SvgIcon from './SvgIcon.vue'
-import { playerStore, mediaUrl, saveSession, PLAYBACK_MEMORY_KEY } from '../data/playerStore'
+import { playerStore, mediaUrl, cloudMediaUrl, saveSession, PLAYBACK_MEMORY_KEY } from '../data/playerStore'
 import { settings } from '../data/settings'
 import { playbackHandle } from '../data/timer'
 
@@ -90,20 +90,21 @@ const total = computed(() => playerStore.playlist.length)
 const currentItem = computed(() => playerStore.playlist[index.value])
 const isCloud = computed(() => !!currentItem.value?.cloudKey)
 
-// 当前播放地址：本地走 media 协议，云端按需预签名（仅切到该条时才取）
+// 当前播放地址：本地走 media 协议；云端走 cloudcache 协议（主进程按字节范围读穿缓存，边播边存）
 const api = typeof window !== 'undefined' ? window.electronAPI : null
 const currentUrl = ref('')
 
 async function resolveUrl() {
   const item = currentItem.value
   if (!item) return ''
-  if (item.cloudKey) return (await api?.cloudSign(item.cloudKey)) || ''
+  if (item.cloudKey) return cloudMediaUrl(item.cloudKey)
   return mediaUrl(item.path)
 }
 async function refreshUrl() {
   currentUrl.value = await resolveUrl()
   return currentUrl.value
 }
+
 
 /* ---------- 播放记忆：以视频路径/云端 key 为 key 持久化断点与音量 ---------- */
 const STORE_KEY = PLAYBACK_MEMORY_KEY

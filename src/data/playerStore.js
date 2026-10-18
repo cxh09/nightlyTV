@@ -51,6 +51,15 @@ export const mediaUrl = (p) =>
     .map(encodeURIComponent)
     .join('/')
 
+// 云端 COS key → cloudcache 协议 URL（主进程按字节范围读穿缓存，边播边存、下次命中不重复拉）
+export const cloudMediaUrl = (key) =>
+  'cloudcache://localhost/' +
+  String(key)
+    .split('/')
+    .filter(Boolean)
+    .map(encodeURIComponent)
+    .join('/')
+
 /* ---------- 播放记录：供设置页查看与清除 ---------- */
 // 汇总当前持久化的上次会话与进度记忆（不依赖播放器实例，直接读 localStorage）
 export function readPlaybackRecord() {

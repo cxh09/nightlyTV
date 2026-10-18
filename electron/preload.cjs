@@ -11,6 +11,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 云端模式：列桶建库 / 为对象 key 生成预签名 URL
   cloudScan: () => ipcRenderer.invoke('cloud:scan'),
   cloudSign: (key) => ipcRenderer.invoke('cloud:sign', key),
+  // 云端视频边播边缓存：缓存概况 / 清除（播放走 cloudcache:// 协议，无需额外 API）
+  cloudCacheInfo: () => ipcRenderer.invoke('cloud:cache-info'),
+  clearCache: () => ipcRenderer.invoke('cloud:clear-cache'),
   // 播放/扫描前登记 media:// 协议可读路径（主进程白名单）
   allowMedia: (paths) => ipcRenderer.invoke('media:allow-paths', paths),
   // 托盘模式开关 / 唤回主窗口（定时确认弹窗前调用）
