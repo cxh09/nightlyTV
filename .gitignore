@@ -1,0 +1,7 @@
+node_modules/
+dist/
+release/
+.tools/
+.tmp-userdata/
+*.log
+.DS_Store

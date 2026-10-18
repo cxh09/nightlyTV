@@ -1,0 +1,199 @@
+/* ============ Design Tokens —— 依据 douyin-ui-spec.md ============ */
+
+/* 基础色阶（两主题共用） */
+:root {
+  --white: #ffffff;
+  --black: #000000;
+
+  --primary-50:  #ffe8e9;
+  --primary-100: #ffc2c6;
+  --primary-200: #ff9da6;
+  --primary-300: #fe7789;
+  --primary-400: #fe516e;
+  --primary-500: #ff2c55;
+  --primary-600: #d21b46;
+  --primary-700: #a50e37;
+  --primary-800: #790528;
+  --primary-900: #4d0019;
+
+  --neutral-50:   #f9f9fa;
+  --neutral-100:  #f2f2f4;
+  --neutral-200:  #e4e4e6;
+  --neutral-300:  #c9c9cc;
+  --neutral-400:  #929399;
+  --neutral-500:  #5c5d66;
+  --neutral-600:  #4e4f59;
+  --neutral-700:  #41424c;
+  --neutral-800:  #33343f;
+  --neutral-900:  #252632;
+  --neutral-950:  #161823;
+  --neutral-1000: #060716;
+
+  --red-500:    #ff2c55;
+  --green-500:  #13c15a;
+  --orange-500: #ff851d;
+  --blue-500:   #1b84ff;
+  --cyan-500:   #20d5ec;
+  --gold-500:   #feb400;
+  --yellow-500: #face15;
+
+  /* 布局常量 */
+  --header-height: 56px;
+  --titlebar-height: 40px;
+  --navigation-width: 72px;
+  --navigation-expend-width: 160px;
+  --jx-margin-gap: 24px;
+  --jx-card-row-gap: 24px;
+  --jx-card-column-gap: 16px;
+  --jx-info-height: 90px;
+
+  /* 品牌/通用（不随主题） */
+  --color-primary: #fe2c55;
+  --color-primary-default: rgba(255, 44, 85, 1);
+  --color-primary-hover: rgba(210, 27, 70, 1);
+  --color-primary-active: rgba(165, 14, 55, 1);
+  --color-primary-disable: rgba(255, 194, 198, 1);
+  --color-success: #13c15a;
+  --color-danger: #ff4c13;
+  --color-warning: #ff851d;
+  --color-fill-live: linear-gradient(131.17deg, #ff1764 0%, #ed3495 94.15%);
+  --color-fill-hot: linear-gradient(268.09deg, #f01b5b 6.38%, #ff5a44 59.9%, #ff9113 91.68%);
+  --color-mask-m1: rgba(0, 0, 0, 0.8);
+
+  font-size: 16px;
+}
+
+/* ============ 浅色语义 Token ============ */
+:root {
+  --color-bg-b0: #f9f9fa;
+  --color-bg-b1: #f9f9fa;
+  --color-bg-b2: #f2f2f4;
+  --color-bg-b3: #e4e4e6;
+  --color-bg-nav: #f2f2f4;
+  --color-navigation-bg: #f2f2f4;
+  --color-bg-side: #ffffff;
+  --color-page-bg: #ffffff;
+  --color-panel-bg: #E3E3E3;
+  --color-bg-toast: #252632;
+  --color-bg-skeleton: #f8f9fd;
+  --color-bg-comp-search: rgba(37, 38, 50, 0.08);
+
+  --color-text-t0: rgba(0, 0, 0, 1);
+  --color-text-t1: #161823;
+  --color-text-t2: rgba(22, 24, 35, 0.75);
+  --color-text-t3: rgba(22, 24, 35, 0.6);
+  --color-text-t4: rgba(22, 24, 35, 0.34);
+  --color-text-live: #17b7e1;
+  --color-logo: #111111;
+
+  --color-line-l1: rgba(22, 24, 35, 0.5);
+  --color-line-l2: rgba(22, 24, 35, 0.2);
+  --color-line-l3: rgba(22, 24, 35, 0.1);
+  --color-line-l4: rgba(22, 24, 35, 0.06);
+  --color-card-border: rgba(22, 24, 35, 0.2);
+
+  --color-secondary-default: #f2f2f4;
+  --color-secondary-hover: #e4e4e6;
+  --color-secondary-active: #c9c9cc;
+  --color-tertiary-hover: rgba(37, 38, 50, 0.04);
+  --color-tertiary-active: rgba(37, 38, 50, 0.08);
+  --color-fill-hover: rgba(37, 38, 50, 0.08);
+  --color-fill-press: rgba(37, 38, 50, 0.12);
+  --color-fill-tag: rgba(255, 44, 85, 0.06);
+  --color-bg-comp-tag_red: rgba(255, 44, 85, 0.12);
+  --color-bg-comp-filledTab-selected: rgba(22, 24, 35, 0.12);
+  --color-bg-comp-filledTab-unselected: rgba(22, 24, 35, 0.08);
+
+  --card-bg-0: #f9f9fa;
+  --card-bg-0-hover: #f2f2f4;
+  --overlay-bg: #f2f2f4;
+  --overlay-bg-hover: #e4e4e6;
+
+  --shadow-1: 0 0 24px rgba(0, 0, 0, 0.1);
+  --shadow-2: 0 0 24px rgba(0, 0, 0, 0.12);
+  --tab-switch-bg: linear-gradient(270deg, #f9f9fa 67.22%, rgba(255, 255, 255, 0) 100%);
+}
+
+/* ============ 深色语义 Token ============ */
+:root[dark],
+#dark {
+  --color-bg-b0: #0f0f0f;
+  --color-bg-b1: #252632;
+  --color-bg-b2: #33343f;
+  --color-bg-b3: #41424c;
+  --color-bg-nav: #060716;
+  --color-navigation-bg: #060716;
+  --color-bg-side: #1c1e29;
+  --color-page-bg: #0f0f0f;
+  --color-panel-bg: #252632;
+  --color-bg-skeleton: rgba(37, 38, 50, 0.5);
+  --color-bg-comp-search: rgba(255, 255, 255, 0.08);
+
+  --color-text-t0: #ffffff;
+  --color-text-t1: rgba(255, 255, 255, 0.9);
+  --color-text-t2: rgba(255, 255, 255, 0.75);
+  --color-text-t3: rgba(255, 255, 255, 0.6);
+  --color-text-t4: rgba(255, 255, 255, 0.34);
+  --color-text-live: #8ce7ff;
+  --color-logo: #ffffff;
+
+  --color-line-l1: rgba(255, 255, 255, 0.2);
+  --color-line-l2: rgba(255, 255, 255, 0.16);
+  --color-line-l3: rgba(255, 255, 255, 0.06);
+  --color-line-l4: rgba(255, 255, 255, 0.04);
+  --color-card-border: rgba(255, 255, 255, 0.16);
+
+  --color-secondary-default: rgba(242, 242, 244, 0.08);
+  --color-secondary-hover: rgba(242, 242, 244, 0.12);
+  --color-secondary-active: rgba(242, 242, 244, 0.16);
+  --color-primary-disable: rgba(255, 194, 198, 0.4);
+  --color-tertiary-hover: rgba(255, 255, 255, 0.04);
+  --color-tertiary-active: rgba(255, 255, 255, 0.08);
+  --color-fill-hover: rgba(242, 242, 244, 0.08);
+  --color-fill-press: rgba(242, 242, 244, 0.12);
+  --color-fill-tag: rgba(255, 44, 85, 0.12);
+  --color-bg-comp-filledTab-selected: rgba(242, 242, 244, 0.12);
+  --color-bg-comp-filledTab-unselected: rgba(242, 242, 244, 0.08);
+
+  --card-bg-0: #252632;
+  --card-bg-0-hover: #33343f;
+  --overlay-bg: rgba(242, 242, 244, 0.08);
+  --overlay-bg-hover: rgba(242, 242, 244, 0.12);
+
+  --shadow-1: 0 0 24px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 0 24px rgba(0, 0, 0, 0.7);
+  --tab-switch-bg: linear-gradient(270deg, #0f0f0f 67.22%, rgba(15, 15, 15, 0) 100%);
+}
+
+/* ============ 全局基础 ============ */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body, #app { height: 100%; }
+
+body {
+  min-width: 580px;
+  font-family: "HarmonyOS Sans SC", "PingFang SC", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", "Hiragino Sans GB", "Microsoft YaHei",
+    "Helvetica Neue", Helvetica, Arial, sans-serif;
+  background: var(--color-bg-b0);
+  color: var(--color-text-t0);
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--color-text-t4); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-text-t3); }
+::-webkit-scrollbar-track { background: transparent; }
+
+button { font-family: inherit; cursor: pointer; border: none; background: none; }
+input { font-family: inherit; border: none; outline: none; background: none; }
+a { text-decoration: none; color: inherit; }
+
+/* 主题切换过渡：仅在切换瞬间挂载（见 App.vue），结束后移除 */
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition: background-color 0.3s ease,
+              color 0.3s ease,
+              border-color 0.3s ease,
+              box-shadow 0.3s ease !important;
+}

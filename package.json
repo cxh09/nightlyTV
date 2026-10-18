@@ -1,0 +1,64 @@
+{
+  "name": "douyin-clone",
+  "productName": "晚间新闻",
+  "private": true,
+  "version": "0.1.0",
+  "description": "本地/云端视频播放器（晚间新闻）",
+  "author": "local",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "electron": "electron .",
+    "electron:dev": "electron . --dev",
+    "dist": "vite build && electron-builder --win --x64",
+    "dist:inno": "vite build && electron-builder --win --x64 --dir && \"C:\\Users\\Administrator\\AppData\\Local\\Programs\\Inno Setup 7\\ISCC.exe\" build\\installer.iss"
+  },
+  "dependencies": {
+    "artplayer": "^5.4.0",
+    "cos-nodejs-sdk-v5": "^3.0.0",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "electron": "^33.2.0",
+    "electron-builder": "^26.15.3",
+    "vite": "^6.3.5"
+  },
+  "build": {
+    "appId": "com.local.eveningnews",
+    "productName": "晚间新闻",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "晚间新闻",
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    }
+  }
+}
