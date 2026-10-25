@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
 
 // 媒体库 → 播放器 → 标题栏的共享状态
 // playlist: [{ name, path }]，startIndex: 进入播放器时的起始条目
@@ -10,10 +10,58 @@ export const playerStore = reactive({
   playing: false,
 })
 
+/* ---------- 跨 frame 同步：playlist / startIndex ----------
+ * 视频库/合集详情已拆到各自 iframe，与父窗口播放器不共享内存；
+ * 以 localStorage 为中间层同步这两个字段（nowPlaying/playing 为实时态，不跨 frame）。*/
+const LIST_KEY = 'evening-news:playlist-sync'
+
+// 导航前显式落盘：避免依赖 storage 事件到达时机造成目标页读到旧值
+export function syncPlaylistToStorage() {
+  try {
+    localStorage.setItem(
+      LIST_KEY,
+      JSON.stringify({ playlist: playerStore.playlist, startIndex: playerStore.startIndex }),
+    )
+  } catch {
+    /* 忽略 */
+  }
+}
+// 导航到播放器前显式拉取：把其它 frame 写入的 playlist 同步进本地实例供 RecommendPage 消费
+export function pullPlaylistFromStorage() {
+  try {
+    const d = JSON.parse(localStorage.getItem(LIST_KEY))
+    if (d && Array.isArray(d.playlist)) {
+      playerStore.playlist = d.playlist
+      if (Number.isInteger(d.startIndex)) playerStore.startIndex = d.startIndex
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
+
+// 本地 playlist/startIndex 变化 → 落盘；其它 frame 变化 → 通过 storage 事件拉取（兵底实时同步）
+let pullFromRemote = false
+watch(
+  () => [playerStore.playlist, playerStore.startIndex],
+  () => {
+    if (pullFromRemote) {
+      pullFromRemote = false
+      return
+    }
+    syncPlaylistToStorage()
+  },
+  { deep: true },
+)
+window.addEventListener('storage', (e) => {
+  if (e.key !== LIST_KEY) return
+  pullFromRemote = true
+  pullPlaylistFromStorage()
+})
+
 // 上次关闭时的播放会话（列表 + 当前条目），供下次启动直接续播
-export const SESSION_KEY = 'douyin-clone:last-session'
+export const SESSION_KEY = 'evening-news:last-session'
 // 每个视频的断点进度与音量/静音记忆
-export const PLAYBACK_MEMORY_KEY = 'douyin-clone:playback-memory'
+export const PLAYBACK_MEMORY_KEY = 'evening-news:playback-memory'
 
 export function saveSession(index) {
   if (!playerStore.playlist.length) return
@@ -47,15 +95,6 @@ export const mediaUrl = (p) =>
   'media://localhost/' +
   p
     .split(/[\\/]+/)
-    .filter(Boolean)
-    .map(encodeURIComponent)
-    .join('/')
-
-// 云端 COS key → cloudcache 协议 URL（主进程按字节范围读穿缓存，边播边存、下次命中不重复拉）
-export const cloudMediaUrl = (key) =>
-  'cloudcache://localhost/' +
-  String(key)
-    .split('/')
     .filter(Boolean)
     .map(encodeURIComponent)
     .join('/')

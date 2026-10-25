@@ -11,14 +11,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 云端模式：列桶建库 / 为对象 key 生成预签名 URL
   cloudScan: () => ipcRenderer.invoke('cloud:scan'),
   cloudSign: (key) => ipcRenderer.invoke('cloud:sign', key),
-  // 云端视频边播边缓存：缓存概况 / 清除（播放走 cloudcache:// 协议，无需额外 API）
-  cloudCacheInfo: () => ipcRenderer.invoke('cloud:cache-info'),
-  clearCache: () => ipcRenderer.invoke('cloud:clear-cache'),
   // 播放/扫描前登记 media:// 协议可读路径（主进程白名单）
   allowMedia: (paths) => ipcRenderer.invoke('media:allow-paths', paths),
   // 托盘模式开关 / 唤回主窗口（定时确认弹窗前调用）
   setTrayMode: (on) => ipcRenderer.invoke('app:set-tray-mode', on),
   showWindow: () => ipcRenderer.invoke('window:show'),
+  // 媒体键接管开关 / 订阅主进程下发的硬件媒体键事件
+  setMediaKeys: (on) => ipcRenderer.invoke('app:set-media-keys', on),
+  onMediaKey: (cb) => ipcRenderer.on('media-key', (_e, action) => cb(action)),
+  // 关于页：应用版本与运行时环境
+  appInfo: () => ipcRenderer.invoke('app:info'),
   // 定时结束动作：关闭程序 / 关机
   quitApp: () => ipcRenderer.invoke('app:quit'),
   shutdownSystem: () => ipcRenderer.invoke('system:shutdown'),

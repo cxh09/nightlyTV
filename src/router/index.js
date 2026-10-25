@@ -2,7 +2,7 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import RecommendPage from '../components/RecommendPage.vue'
 import { playerStore } from '../data/playerStore'
 
-const MODE_KEY = 'douyin-clone:library-mode'
+const MODE_KEY = 'evening-news:library-mode'
 
 // Electron file:// 环境下用 hash 路由
 export default createRouter({
@@ -18,8 +18,13 @@ export default createRouter({
       },
     },
     { path: '/recommend', component: RecommendPage },
-    // 原生动态 import：vue-router 会在导航时等待分片下载完，配合 App 里的守卫计时在顶栏显示加载胶囊
-    { path: '/library', component: () => import('../components/LibraryPage.vue'), meta: { lazy: true } },
-    { path: '/settings', component: () => import('../components/SettingsPage.vue'), meta: { lazy: true } },
+    // 以下页面已拆分为独立 HTML，路由仅做路径占位，App.vue 会渲染 iframe
+    { path: '/library', component: { render: () => null } },
+    { path: '/collection', component: { render: () => null } },
+    { path: '/settings', component: { render: () => null } },
+    { path: '/timer', component: { render: () => null } },
+    // 仍由 SPA router-view 渲染的页面
+    { path: '/history', component: () => import('../components/HistoryPage.vue'), meta: { lazy: true } },
+    { path: '/about', component: () => import('../components/AboutPage.vue'), meta: { lazy: true } },
   ],
 })

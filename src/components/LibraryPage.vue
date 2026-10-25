@@ -41,19 +41,33 @@
             <div class="cover">
               <img v-if="v.thumb" :src="v.thumb" :class="{ show: v.shown }" alt="" @load="v.shown = true" @error="v.thumb = null" />
               <span v-else class="ph"></span>
+              <span v-if="progressFor(v)?.watched" class="watched-tag">已看完</span>
+              <span v-else-if="progressFor(v)" class="progress-bar">
+                <span class="progress-fill" :style="{ width: progressFor(v).pct + '%' }"></span>
+              </span>
             </div>
             <div class="name" :title="v.name">{{ v.name }}</div>
           </div>
         </div>
       </section>
 
-      <section v-for="c in data.collections" :key="c.path">
-        <h3>{{ c.name }}<span class="count">{{ c.videos.length }}</span></h3>
+      <section v-for="c in data.collections" :key="cKey(c)">
+        <h3>
+          {{ c.name }}<span class="count">{{ c.videos.length }}</span>
+          <button v-if="overflow(c)" type="button" class="view-all" @click="openCollection(c)">
+            <span>查看合集</span>
+            <span class="chev"></span>
+          </button>
+        </h3>
         <div class="grid">
-          <div v-for="v in c.videos" :key="v.cloudKey || v.path" class="card" @click="play(v, c.videos)">
+          <div v-for="v in visibleVideos(c)" :key="v.cloudKey || v.path" class="card" @click="play(v, c.videos)">
             <div class="cover">
               <img v-if="v.thumb" :src="v.thumb" :class="{ show: v.shown }" alt="" @load="v.shown = true" @error="v.thumb = null" />
               <span v-else class="ph"></span>
+              <span v-if="progressFor(v)?.watched" class="watched-tag">已看完</span>
+              <span v-else-if="progressFor(v)" class="progress-bar">
+                <span class="progress-fill" :style="{ width: progressFor(v).pct + '%' }"></span>
+              </span>
             </div>
             <div class="name" :title="v.name">{{ v.name }}</div>
           </div>
@@ -64,14 +78,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import SvgIcon from './SvgIcon.vue'
 import { playerStore, mediaUrl } from '../data/playerStore'
+import { collectionStore } from '../data/collectionStore'
+import { progressFor } from '../data/history'
 import { captureFrame } from '../utils/thumb'
 
-const ROOT_KEY = 'douyin-clone:library-root'
-const MODE_KEY = 'douyin-clone:library-mode'
+const ROOT_KEY = 'evening-news:library-root'
+const MODE_KEY = 'evening-news:library-mode'
 const api = typeof window !== 'undefined' ? window.electronAPI : null
 const hasApi = !!api?.scanLibrary
 const apiReady = hasApi
@@ -175,6 +191,36 @@ function play(video, list) {
   router.push('/recommend')
 }
 
+/* ---------- 合集折叠：超过一横排默认只展示首行，点标题右侧"查看合集"进入详情页 ---------- */
+// 网格为响应式 auto-fill，每行列数随宽度变化；运行时量一次真实列数，按列数切首行
+const colsPerRow = ref(Infinity)
+const cKey = (c) => c.path || c.name
+
+function measureCols() {
+  const el = document.querySelector('.library-page .grid')
+  if (!el) return
+  // auto-fill 会按容器宽度生成固定数量的轨道，与条目数无关，gridTemplateColumns 会列出全部轨道尺寸
+  const n = getComputedStyle(el)
+    .gridTemplateColumns.split(' ')
+    .filter(Boolean).length
+  if (n > 0) colsPerRow.value = n
+}
+
+const overflow = (c) => c.videos.length > colsPerRow.value
+const visibleVideos = (c) => (overflow(c) ? c.videos.slice(0, colsPerRow.value) : c.videos)
+
+// 把整个合集（含已解析的封面）写入共享 store，导航到详情页铺开展示
+function openCollection(c) {
+  collectionStore.name = c.name
+  collectionStore.videos = c.videos
+  collectionStore.isCloud = isCloud.value
+  router.push('/collection')
+}
+
+watch(data, () => nextTick(measureCols))
+onMounted(() => window.addEventListener('resize', measureCols))
+onBeforeUnmount(() => window.removeEventListener('resize', measureCols))
+
 onMounted(scan)
 </script>
 
@@ -259,6 +305,30 @@ h3 {
   background: var(--color-secondary-default);
 }
 
+/* 合集标题右侧的"查看合集"入口：靠右对齐，带右向箭头 */
+.view-all {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--color-text-t2);
+  background: var(--color-secondary-default);
+  transition: background 0.15s, color 0.15s;
+}
+.view-all:hover { background: var(--color-secondary-hover); color: var(--color-text-t0); }
+.chev {
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+
 /* 封面网格：与精选页同一套布局常量 */
 .grid {
   display: grid;
@@ -288,6 +358,31 @@ h3 {
 .cover img.show {
   opacity: 1;
   transform: none;
+}
+/* 库内观看进度角标：已看完标签 + 续播进度条 */
+.watched-tag {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.progress-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.28);
+}
+.progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
 }
 .ph {
   position: absolute;

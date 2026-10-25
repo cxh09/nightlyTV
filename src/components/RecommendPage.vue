@@ -55,9 +55,10 @@ import { ref, computed, reactive, watch, nextTick, onMounted, onBeforeUnmount } 
 import { useRouter } from 'vue-router'
 import Artplayer from 'artplayer'
 import SvgIcon from './SvgIcon.vue'
-import { playerStore, mediaUrl, cloudMediaUrl, saveSession, PLAYBACK_MEMORY_KEY } from '../data/playerStore'
+import { playerStore, mediaUrl, saveSession, PLAYBACK_MEMORY_KEY } from '../data/playerStore'
 import { settings } from '../data/settings'
 import { playbackHandle } from '../data/timer'
+import { recordPlayback, markWatched } from '../data/history'
 
 const props = defineProps({ isDark: Boolean })
 
@@ -90,21 +91,20 @@ const total = computed(() => playerStore.playlist.length)
 const currentItem = computed(() => playerStore.playlist[index.value])
 const isCloud = computed(() => !!currentItem.value?.cloudKey)
 
-// 当前播放地址：本地走 media 协议；云端走 cloudcache 协议（主进程按字节范围读穿缓存，边播边存）
+// 当前播放地址：本地走 media 协议，云端按需预签名（仅切到该条时才取）
 const api = typeof window !== 'undefined' ? window.electronAPI : null
 const currentUrl = ref('')
 
 async function resolveUrl() {
   const item = currentItem.value
   if (!item) return ''
-  if (item.cloudKey) return cloudMediaUrl(item.cloudKey)
+  if (item.cloudKey) return (await api?.cloudSign(item.cloudKey)) || ''
   return mediaUrl(item.path)
 }
 async function refreshUrl() {
   currentUrl.value = await resolveUrl()
   return currentUrl.value
 }
-
 
 /* ---------- 播放记忆：以视频路径/云端 key 为 key 持久化断点与音量 ---------- */
 const STORE_KEY = PLAYBACK_MEMORY_KEY
@@ -128,6 +128,16 @@ function saveMemory() {
     memory.positions[key] = v.currentTime
     memory.volume = v.volume
     memory.muted = v.muted
+    // 观看历史：记录当前条目的断点/时长/是否看完（供历史页与库内角标）
+    const it = currentItem.value
+    recordPlayback({
+      key,
+      name: it?.name,
+      cloudKey: it?.cloudKey || null,
+      path: it?.path || null,
+      pos: v.currentTime,
+      duration: v.duration,
+    })
   }
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(memory))
@@ -352,8 +362,9 @@ function createPlayer() {
     saveMemory() // 暂停即落盘，不丢进度
   })
   art.on('video:seeked', syncAmbient)
-  // 播完：视频集自动进下一条，末尾/demo 重播
+  // 播完：视频集自动进下一条，末尾/demo 重播；先标记当前条已看完
   art.on('video:ended', () => {
+    markWatched(memKey())
     if (index.value < total.value - 1) {
       go(1)
     } else {
@@ -491,8 +502,21 @@ onMounted(async () => {
   }
   index.value = Math.min(playerStore.startIndex || 0, Math.max(total.value - 1, 0))
   playerStore.startIndex = 0
-  // 向定时调度器暴露暂停句柄
+  // 向定时调度器与媒体键暴露控制句柄
   playbackHandle.pause = () => art?.video.pause?.()
+  playbackHandle.toggle = () => {
+    if (!art) return
+    art.video.paused ? art.video.play().catch(() => {}) : art.video.pause()
+  }
+  playbackHandle.next = () => go(1)
+  playbackHandle.prev = () => go(-1)
+  playbackHandle.volumeStep = (delta) => {
+    if (!art) return
+    art.volume = Math.min(1, Math.max(0, Math.round((art.volume + delta) * 100) / 100))
+  }
+  playbackHandle.toggleMute = () => {
+    if (art) art.muted = !art.muted
+  }
   pageEl.value?.focus()
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('mousedown', onDocMousedown)
@@ -506,6 +530,11 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   saveMemory()
   playbackHandle.pause = null
+  playbackHandle.toggle = null
+  playbackHandle.next = null
+  playbackHandle.prev = null
+  playbackHandle.volumeStep = null
+  playbackHandle.toggleMute = null
   playerStore.nowPlaying = ''
   playerStore.playing = false
   window.removeEventListener('keydown', onKeydown)

@@ -1,7 +1,8 @@
 import { reactive, watch } from 'vue'
+import { linkStorage } from './linkStorage'
 
 // 定时关闭：倒计时模式——N 分钟后停止播放（可选关闭程序/关机）
-const KEY = 'douyin-clone:timer'
+const KEY = 'evening-news:timer'
 
 const DEFAULTS = {
   enabled: false,     // 定时总开关
@@ -29,17 +30,9 @@ function load() {
 
 export const timer = reactive(load())
 
-watch(
-  timer,
-  (t) => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(t))
-    } catch {
-      /* 存储满/隐私模式下忽略 */
-    }
-  },
-  { deep: true },
-)
+// 定时状态：localStorage 持久化 + 跨 frame 双向同步（定时器页已拆到 iframe，
+// 父窗口的 timerTick 调度与侧栏定时面板都需实时看到子页的改动）
+linkStorage(timer, KEY)
 
 // 开始/重新开始倒计时：选定时长即立刻生效
 export function startCountdown(minutes) {
@@ -66,5 +59,13 @@ watch(
   },
 )
 
-// 播放器暂停句柄：RecommendPage 挂载时注册，供调度器到点调用（未挂载时为 null，调用侧判空）
-export const playbackHandle = { pause: null }
+// 播放器控制句柄：RecommendPage 挂载时注册、卸载时清空，供定时调度器与媒体键消费（未挂载时为 null，调用侧判空）
+// pause 供定时关闭；toggle/next/prev/volumeStep/toggleMute 供硬件媒体键
+export const playbackHandle = {
+  pause: null,
+  toggle: null,
+  next: null,
+  prev: null,
+  volumeStep: null,
+  toggleMute: null,
+}

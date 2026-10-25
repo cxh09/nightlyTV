@@ -60,6 +60,16 @@
           <span class="value">{{ settings.defaultVolume }}%</span>
         </div>
       </div>
+      <div class="row">
+        <div class="info">
+          <div class="name">媒体键接管</div>
+          <div class="desc">全局接管键盘播放/暂停、上一首/下一首、音量与静音键；接管后音量键控制播放器而非系统主音量，关掉本开关即交还系统</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" v-model="settings.mediaKeys" />
+          <span class="track"></span>
+        </label>
+      </div>
     </section>
 
     <section>
@@ -71,16 +81,12 @@
         </div>
         <button class="btn-clear" :disabled="!hasRecord" @click="clearRecord">清除记录</button>
       </div>
-    </section>
-
-    <section v-if="hasCacheApi">
-      <h3>存储</h3>
       <div class="row">
         <div class="info">
-          <div class="name">云端视频缓存</div>
-          <div class="desc">{{ cacheDesc }}</div>
+          <div class="name">观看历史</div>
+          <div class="desc">已记录 {{ historyCount }} 个视频的观看进度，在侧栏“历史”页可续播</div>
         </div>
-        <button class="btn-clear" :disabled="!hasCache" @click="clearCache">清除缓存</button>
+        <button class="btn-clear" :disabled="!historyCount" @click="clearHis">清空历史</button>
       </div>
     </section>
 
@@ -107,91 +113,14 @@
         </div>
       </div>
     </section>
-
-    <section>
-      <h3>定时关闭</h3>
-      <div class="row">
-        <div class="info">
-          <div class="name">启用定时关闭</div>
-          <div class="desc">关闭后以下定时设置不生效</div>
-        </div>
-        <label class="switch">
-          <input type="checkbox" v-model="timer.enabled" />
-          <span class="track"></span>
-        </label>
-      </div>
-      <div class="row">
-        <div class="info">
-          <div class="name">关窗后最小化到托盘</div>
-          <div class="desc">关闭窗口不退出应用，定时关闭在后台仍可触发；托盘右键可退出</div>
-        </div>
-        <label class="switch">
-          <input type="checkbox" v-model="settings.trayMode" />
-          <span class="track"></span>
-        </label>
-      </div>
-      <div class="row" :class="{ disabled: !timer.enabled }">
-        <div class="info">
-          <div class="name">倒计时停止播放</div>
-          <div class="desc">选定时长后立即开始计时{{ timer.enabled && timer.endAt ? `，剩余 ${timerRemain}` : '' }}</div>
-        </div>
-        <div class="seg-group wrap">
-          <button v-for="m in TIMER_MINUTES" :key="m" class="seg" :class="{ active: timer.enabled && timer.minutes === m }" @click="startCountdown(m)">{{ m }}分</button>
-        </div>
-      </div>
-      <div class="row" :class="{ disabled: !timer.enabled }">
-        <div class="info">
-          <div class="name">自定义时长</div>
-          <div class="desc">输入 1~1440 分钟，回车或点开始即计时</div>
-        </div>
-        <div class="custom-min">
-          <input type="number" v-model.number="customMin" min="1" max="1440" @keyup.enter="applyCustom" />
-          <span class="unit">分</span>
-          <button class="seg" @click="applyCustom">开始</button>
-        </div>
-      </div>
-      <div class="row" :class="{ disabled: !timer.enabled }">
-        <div class="info">
-          <div class="name">停止播放后</div>
-          <div class="desc">倒计时结束时执行的动作</div>
-        </div>
-        <div class="seg-group">
-          <button class="seg" :class="{ active: timer.afterStop === 'none' }" @click="timer.afterStop = 'none'">保持原样</button>
-          <button class="seg" :class="{ active: timer.afterStop === 'close' }" @click="timer.afterStop = 'close'">关闭程序</button>
-          <button class="seg" :class="{ active: timer.afterStop === 'shutdown' }" @click="timer.afterStop = 'shutdown'">关机</button>
-        </div>
-      </div>
-    </section>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed } from 'vue'
 import { settings } from '../data/settings'
-import { timer, startCountdown } from '../data/timer'
 import { readPlaybackRecord, clearPlaybackRecord } from '../data/playerStore'
-
-// 定时关闭：倒计时分钟快捷选项 + 自定义时长
-const TIMER_MINUTES = [10, 15, 20, 30]
-const customMin = ref(null)
-function applyCustom() {
-  const m = Math.floor(Number(customMin.value))
-  if (Number.isFinite(m) && m >= 1 && m <= 1440) startCountdown(m)
-}
-const nowTick = ref(Date.now())
-let tickIv = null
-onMounted(() => {
-  tickIv = setInterval(() => (nowTick.value = Date.now()), 1000)
-  refreshCache()
-})
-onBeforeUnmount(() => clearInterval(tickIv))
-const timerRemain = computed(() => {
-  if (!timer.endAt) return ''
-  const diff = Math.max(0, timer.endAt - nowTick.value)
-  const m = Math.floor(diff / 60000)
-  const s = Math.floor((diff % 60000) / 1000)
-  return `${m}分${String(s).padStart(2, '0')}秒`
-})
+import { historyMap, clearHistory } from '../data/history'
 
 // 与播放器倍速档位保持一致
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2]
@@ -227,29 +156,10 @@ function clearRecord() {
   record.value = readPlaybackRecord()
 }
 
-/* ---------- 云端视频缓存：展示占用与一键清除（仅 Electron 云端能力可用） ---------- */
-const api = typeof window !== 'undefined' ? window.electronAPI : null
-const hasCacheApi = !!api?.clearCache
-const cacheInfo = ref({ size: 0, count: 0 })
-const hasCache = computed(() => cacheInfo.value.count > 0)
-const fmtSize = (n) => {
-  if (!n) return '0 MB'
-  if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(2) + ' GB'
-  if (n >= 1024 ** 2) return (n / 1024 ** 2).toFixed(1) + ' MB'
-  return (n / 1024).toFixed(0) + ' KB'
-}
-const cacheDesc = computed(() =>
-  hasCache.value
-    ? `已缓存 ${cacheInfo.value.count} 个视频（共 ${fmtSize(cacheInfo.value.size)}）：看过的部分存本地，续播/回看不重复耗流量`
-    : '云端视频边播边自动缓存，看过的部分会留在本地',
-)
-async function refreshCache() {
-  if (!hasCacheApi) return
-  cacheInfo.value = (await api?.cloudCacheInfo?.()) || { size: 0, count: 0 }
-}
-async function clearCache() {
-  await api?.clearCache?.()
-  await refreshCache()
+/* ---------- 观看历史：展示条数，支持一键清空（依赖响应式 historyMap） ---------- */
+const historyCount = computed(() => Object.keys(historyMap).length)
+function clearHis() {
+  clearHistory()
 }
 </script>
 

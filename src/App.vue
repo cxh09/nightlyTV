@@ -4,10 +4,22 @@
     <div class="shell">
       <SideBar :is-dark="isDark" @toggle-theme="toggleTheme" />
       <div class="main-col">
-        <main class="content" :class="isPlayer ? 'flush' : 'panel'">
-          <Transition name="page-fade" mode="out-in">
-            <router-view :is-dark="isDark" />
-          </Transition>
+        <main ref="contentEl" class="content" :class="isPlayer ? 'flush' : 'panel'">
+          <!-- iframe 页面：视频库/合集详情/设置/定时器 -->
+          <iframe
+            v-if="iframeSrc"
+            ref="iframeEl"
+            :src="iframeSrc"
+            class="page-iframe"
+            frameborder="0"
+            @load="pushThemeToFrame"
+          />
+          <!-- SPA 页面：播放器/历史/关于 -->
+          <router-view v-else v-slot="{ Component }">
+            <Transition name="page-fade" mode="out-in" @enter="resetScroll">
+              <component :is="Component" :is-dark="isDark" />
+            </Transition>
+          </router-view>
         </main>
       </div>
     </div>
@@ -31,12 +43,21 @@ import SideBar from './components/SideBar.vue'
 import TitleBar from './components/TitleBar.vue'
 import { timer, playbackHandle, stopCountdown } from './data/timer'
 import { settings } from './data/settings'
+import { pullPlaylistFromStorage } from './data/playerStore'
+import { pullCollectionFromStorage } from './data/collectionStore'
 
 // 仅在 Electron 内显示自绘标题栏，普通浏览器保持原布局
 const inElectron = typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent)
 
 const route = useRoute()
 const router = useRouter()
+
+// .content 是全站共用的滚动容器，切页时容器不换、scrollTop 会被带到新页面；
+// 在过渡 enter（新页挂载、淡入开始前）归顶：旧页原位淡出，新页从顶部淡入
+const contentEl = ref(null)
+function resetScroll() {
+  contentEl.value?.scrollTo({ top: 0 })
+}
 
 // 顶栏“资源预加载中”胶囊：懒加载分片下载期间置真（beforeResolve 起、afterEach 止）
 // 已加载过的分片不再闪烁；非懒加载页（播放器）不触发
@@ -52,6 +73,36 @@ router.afterEach((to) => {
 router.onError(() => {
   chunkLoading.value = false
 })
+
+// 真·预加载：启动后趁空闲提前下好懒加载分片，用户点过去时秒开、不再出现“资源预加载中”胶囊
+// - SPA 页（历史/关于）：dynamic import 预热同一分片
+// - iframe 页（视频库/合集/设置/定时器）：注入 <link rel=prefetch>，后台拉取独立 HTML
+//   及其 preload 扫描到的子资源（构建产物已内联 modulepreload），命中缓存后切页秒开
+function prefetchLazyChunks() {
+  import('./components/HistoryPage.vue').catch(() => {})
+  import('./components/AboutPage.vue').catch(() => {})
+  prefetchIframePages()
+}
+
+// iframe 独立页预加载：用 link[rel=prefetch] 预热缓存，不真正执行页面逻辑（避免后台触发扫描/RPC）
+const iframePrefetched = new Set()
+function prefetchIframePages() {
+  for (const file of Object.values(IFRAME_ROUTES)) {
+    if (iframePrefetched.has(file)) continue
+    iframePrefetched.add(file)
+    const link = document.createElement('link')
+    link.rel = 'prefetch'
+    link.href = `./${file}`
+    document.head.appendChild(link)
+  }
+}
+const schedulePrefetch = () => {
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(prefetchLazyChunks, { timeout: 3000 })
+  } else {
+    setTimeout(prefetchLazyChunks, 1500)
+  }
+}
 
 /* ---------- 定时关闭调度：倒计时到点触发 ---------- */
 const api = typeof window !== 'undefined' ? window.electronAPI : null
@@ -100,6 +151,67 @@ watch(
   { immediate: true },
 )
 
+// 媒体键接管开关同步主进程（注册/注销全局硬件媒体键快捷键）
+watch(
+  () => settings.mediaKeys,
+  (on) => api?.setMediaKeys?.(!!on),
+  { immediate: true },
+)
+
+// 主进程下发的硬件媒体键事件 → 转发给当前挂载的播放器控制句柄（未挂载则忽略）
+api?.onMediaKey?.((action) => {
+  const h = playbackHandle
+  switch (action) {
+    case 'play-pause': h.toggle?.(); break
+    case 'next': h.next?.(); break
+    case 'prev': h.prev?.(); break
+    case 'volume-up': h.volumeStep?.(0.05); break
+    case 'volume-down': h.volumeStep?.(-0.05); break
+    case 'mute': h.toggleMute?.(); break
+    case 'stop': h.pause?.(); break
+  }
+})
+
+// 拆分为 iframe 的路由路径
+const IFRAME_ROUTES = { '/library': 'library.html', '/collection': 'collection.html', '/settings': 'settings.html', '/timer': 'timer.html' }
+const iframeSrc = computed(() => {
+  const file = IFRAME_ROUTES[route.path]
+  return file ? `./${file}` : null
+})
+const iframeEl = ref(null)
+
+// 监听 iframe 发来的导航消息 / IPC RPC 请求
+function onIframeMessage(e) {
+  if (e.data && e.data.__nav) {
+    // 切页前把其它 frame 写入的播放列表/合集数据拉取进本地实例，
+    // 目标页（尤其父窗口的 RecommendPage）挂载时即可读到，规避 storage 事件时序竞态
+    pullPlaylistFromStorage()
+    pullCollectionFromStorage()
+    router.push(e.data.__nav)
+  }
+  // iframe 内的 electronAPI 调用 → 由父窗口的真实 API 执行后回传
+  if (e.data && e.data.__ipc) {
+    const { id, method, args } = e.data.__ipc
+    const reply = (payload) => e.source?.postMessage(payload, '*')
+    ;(async () => {
+      try {
+        const fn = api?.[method]
+        const result = typeof fn === 'function' ? await fn(...(args || [])) : undefined
+        reply({ __ipcRes: { id, result } })
+      } catch (err) {
+        reply({ __ipcRes: { id, error: String(err?.message || err) } })
+      }
+    })()
+  }
+}
+onMounted(() => window.addEventListener('message', onIframeMessage))
+onUnmounted(() => window.removeEventListener('message', onIframeMessage))
+
+// 向当前 iframe 推送主题（iframe 为独立 document，需显式同步）
+function pushThemeToFrame() {
+  iframeEl.value?.contentWindow?.postMessage({ __theme: isDark.value }, '*')
+}
+
 // 播放器页（自带播放容器）不加灰底面板，其余页面内容统一装进面板
 const isPlayer = computed(() => route.path === '/recommend')
 
@@ -107,9 +219,10 @@ const isPlayer = computed(() => route.path === '/recommend')
 const darkForRoute = (path) => path === '/recommend'
 const isDark = ref(darkForRoute(route.path))
 
-// 同步原生窗口控制按钮区配色
+// 同步原生窗口控制按钮区配色；主题变化时一并推送给当前 iframe
 function syncOverlay(dark) {
   window.electronAPI?.setWindowTheme?.(dark)
+  if (iframeSrc.value) pushThemeToFrame()
 }
 watch(isDark, syncOverlay)
 
@@ -149,6 +262,7 @@ onMounted(() => {
   syncOverlay(isDark.value)
   timerIv = setInterval(timerTick, 1000)
   timerTick()
+  schedulePrefetch()
 })
 onUnmounted(() => {
   clearInterval(timerIv)
@@ -232,6 +346,15 @@ onUnmounted(() => {
   padding-top: 0;
   background: var(--color-panel-bg);
   border-radius: 12px;
+}
+
+/* iframe 页面填充整个内容区 */
+.page-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
 }
 </style>
 

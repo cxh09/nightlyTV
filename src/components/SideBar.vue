@@ -58,11 +58,14 @@
             <label class="tp-opt"><input type="radio" value="close" v-model="timer.afterStop" /><span>关闭程序</span></label>
             <label class="tp-opt"><input type="radio" value="shutdown" v-model="timer.afterStop" /><span>关机</span></label>
           </div>
-          <router-link class="tp-more" to="/settings" @click="timerOpen = false">更多设置</router-link>
+          <router-link class="tp-more" to="/timer" @click="timerOpen = false">定时详情页</router-link>
         </div>
       </div>
       <router-link class="tool" :class="{ active: route.path === '/settings' }" to="/settings" title="设置">
         <SvgIcon name="settings" :size="22" :filled="false" />
+      </router-link>
+      <router-link class="tool" :class="{ active: route.path === '/about' }" to="/about" title="关于">
+        <SvgIcon name="info" :size="22" :filled="false" />
       </router-link>
       <button class="tool" :title="isFullscreen ? '退出全屏' : '全屏'" @click="toggleFullscreen">
         <SvgIcon :name="isFullscreen ? 'minimize' : 'maximize'" :size="22" :filled="false" />
@@ -154,6 +157,7 @@ const isActive = (item) =>
 const mainNav = [
   { key: 'player', label: '播放器', icon: 'tv', path: '/recommend' },
   { key: 'library', label: '视频库', icon: 'library', path: '/library' },
+  { key: 'history', label: '历史', icon: 'history', path: '/history' },
 ]
 </script>
 
@@ -173,6 +177,19 @@ const mainNav = [
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: none;
+  /* 侧栏禁止选中文字 */
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* 链接禁止拖拽（router-link 渲染为 a[href]，默认会被拖出 URL 预览） */
+.sidebar a {
+  -webkit-user-drag: none;
+  user-drag: none;
+}
+/* 定时面板里的数字输入框需要能选中/编辑，恢复可选 */
+.timer-panel input {
+  user-select: text;
+  -webkit-user-select: text;
 }
 .sidebar::-webkit-scrollbar { display: none; }
 

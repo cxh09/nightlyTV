@@ -1,0 +1,246 @@
+// E2E 探针：用 Playwright 驱动真实 Electron，验证 iframe 拆分后的关键 bug 修复
+// 运行：node e2e/probe.cjs （需先 vite build）
+const { _electron } = require('playwright-core')
+const os = require('os')
+const path = require('path')
+const fs = require('fs')
+
+const ROOT = path.resolve(__dirname, '..')
+const UDD = fs.mkdtempSync(path.join(os.tmpdir(), 'evening-e2e-'))
+
+const results = []
+const consoleErrors = []
+const pageErrors = []
+
+function record(name, ok, detail = '') {
+  results.push({ name, ok, detail })
+  console.log(`${ok ? 'PASS' : 'FAIL'} | ${name}${detail ? ' | ' + detail : ''}`)
+}
+async function check(name, fn) {
+  try {
+    await fn()
+    record(name, true)
+  } catch (e) {
+    record(name, false, String(e.message || e).split('\n')[0])
+  }
+}
+// 断言式抛错
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg)
+}
+
+;(async () => {
+  const app = await _electron.launch({
+    executablePath: require('electron'),
+    args: [ROOT, `--user-data-dir=${UDD}`],
+  })
+  const win = await app.firstWindow()
+  win.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(m.text())
+  })
+  win.on('pageerror', (e) => pageErrors.push(String(e.message || e)))
+
+  await win.waitForSelector('.app-root', { timeout: 15000 })
+
+  // 取 iframe 对应的 frame（按 URL 片段匹配），轮询直到出现
+  async function getFrame(urlRe, timeout = 8000) {
+    const t0 = Date.now()
+    while (Date.now() - t0 < timeout) {
+      const f = win.frames().find((fr) => urlRe.test(fr.url()))
+      if (f) return f
+      await win.waitForTimeout(120)
+    }
+    throw new Error(`未找到匹配 ${urlRe} 的 iframe`)
+  }
+
+  // ---------- 0. 基础外壳仍在主窗口 ----------
+  await check('侧栏主导航含 播放器/视频库/历史', async () => {
+    await win.waitForSelector('.sidebar .nav-list', { timeout: 8000 })
+    for (const t of ['播放器', '视频库', '历史']) {
+      assert(await win.locator(`.sidebar .nav-item >> text=${t}`).count(), `缺少导航项 ${t}`)
+    }
+  })
+
+  // ---------- 1. 核心 bug：视频库 iframe 首屏初始化不应冒泡弹回播放器 ----------
+  await check('有会话时加载视频库 iframe 不弹回播放器', async () => {
+    // 种一个有效上次会话：reload 开机 restoreLastSession 会填充父窗口 playerStore.playlist（旧 bug 的触发条件）
+    await win.evaluate(() => {
+      localStorage.setItem(
+        'evening-news:last-session',
+        JSON.stringify({ playlist: [{ name: 'x', path: 'C:/demo/x.mp4' }], index: 0 }),
+      )
+    })
+    await win.reload()
+    await win.waitForSelector('.app-root')
+    // reload 保留原 hash；确保停在库页（playlist 已在开机时填充）
+    await win.evaluate(() => {
+      if (!location.hash.includes('/library')) location.hash = '#/library'
+    })
+    // 等 library iframe 挂载并渲染
+    const frame = await getFrame(/library\.html/)
+    await frame.waitForSelector('.library-page', { timeout: 8000 })
+    // 关键：iframe 首屏导航（旧 bug 会向父窗口冒泡 '/'）后，hash 必须仍停在 /library
+    await win.waitForTimeout(1200)
+    const hash = await win.evaluate(() => location.hash)
+    assert(hash.includes('/library'), `加载视频库 iframe 后弹回了 ${hash}`)
+  })
+
+  // ---------- 2. iframe 能拿到 electronAPI（RPC 桥接），视频库渲染本地/云端切换 ----------
+  await check('视频库 iframe 通过 API 桥接渲染出本地/云端切换', async () => {
+    const frame = await getFrame(/library\.html/)
+    // 无 API 会显示"需在 Electron"；有 API 才显示 mode-switch
+    await frame.waitForSelector('.mode-switch .seg', { timeout: 8000 })
+    assert(await frame.locator('.mode-switch .seg', { hasText: '本地' }).count(), '缺本地切换')
+    assert(await frame.locator('.mode-switch .seg', { hasText: '云端' }).count(), '缺云端切换')
+    // 切本地 → 空态文案
+    await frame.locator('.mode-switch .seg', { hasText: '本地' }).click()
+    await frame.waitForSelector('text=选择一个包含 mp4 视频的文件夹', { timeout: 6000 })
+  })
+
+  // ---------- 3. iframe 主题跟随父窗口切换 ----------
+  await check('视频库 iframe 浅色；父切深色后 iframe 同步变深', async () => {
+    const frame = await getFrame(/library\.html/)
+    // 非播放器页默认浅色
+    const dark0 = await frame.evaluate(() => document.documentElement.hasAttribute('dark'))
+    assert(dark0 === false, '视频库 iframe 初始应为浅色')
+    // 父窗口点主题切换按钮 → 深色
+    await win.locator('.bottom-tools .tool[title="深色/浅色模式"]').click()
+    await win.waitForFunction(() => document.documentElement.hasAttribute('dark'), null, { timeout: 5000 })
+    // 轮询等待 iframe 收到 postMessage 应用深色
+    await win.waitForFunction(
+      () => {
+        const f = document.querySelector('.page-iframe')
+        return f && f.contentDocument && f.contentDocument.documentElement.hasAttribute('dark')
+      },
+      null,
+      { timeout: 6000 },
+    ).catch(async () => {
+      // file:// 主窗口可能无法直接读 contentDocument，则用 frame 句柄判定
+      const d = await frame.evaluate(() => document.documentElement.hasAttribute('dark'))
+      assert(d === true, '切深色后 iframe 应变为深色')
+    })
+    const darkNow = await frame.evaluate(() => document.documentElement.hasAttribute('dark'))
+    assert(darkNow === true, '切深色后 iframe 未同步为深色')
+    // 复位浅色
+    await win.locator('.bottom-tools .tool[title="深色/浅色模式"]').click()
+  })
+
+  // ---------- 4. 合集详情跨 frame 数据同步 ----------
+  await check('合集详情 iframe 读到跨 frame 的 collectionStore 并渲染', async () => {
+    await win.evaluate(() => {
+      localStorage.setItem(
+        'evening-news:collection',
+        JSON.stringify({
+          name: '测试合集',
+          isCloud: false,
+          videos: [
+            { name: 'P1', path: 'C:/demo/p1.mp4', relKey: 'c/p1.mp4', thumb: null },
+            { name: 'P2', path: 'C:/demo/p2.mp4', relKey: 'c/p2.mp4', thumb: null },
+          ],
+        }),
+      )
+    })
+    await win.evaluate(() => (location.hash = '#/collection'))
+    const frame = await getFrame(/collection\.html/)
+    await frame.waitForSelector('.collection-page', { timeout: 8000 })
+    // 若数据没同步进来，CollectionPage 会 replace 回 /library；这里应停住并渲染 2 张卡
+    await win.waitForFunction(() => location.hash.includes('/collection'), null, { timeout: 5000 })
+    const cards = await frame.locator('.collection-page .card').count()
+    assert(cards === 2, `合集卡片数 ${cards} ≠ 2（跨 frame 数据未同步？）`)
+    await frame.waitForSelector('text=测试合集', { timeout: 5000 })
+  })
+
+  // ---------- 5. 设置页 iframe（已不含定时段）渲染 ----------
+  await check('设置页 iframe 渲染且不含"定时关闭"段', async () => {
+    await win.evaluate(() => (location.hash = '#/settings'))
+    const frame = await getFrame(/settings\.html/)
+    await frame.waitForSelector('.settings-page', { timeout: 8000 })
+    await frame.waitForSelector('text=媒体键接管', { timeout: 5000 })
+    // 定时关闭已拆到独立 timer 页
+    const hasTimer = await frame.locator('text=启用定时关闭').count()
+    assert(hasTimer === 0, '设置页不应再有定时关闭段（已拆到 timer 页）')
+  })
+
+  // ---------- 6. 定时器独立页 iframe 渲染 ----------
+  await check('定时器 iframe 渲染"定时关闭"页并可开关同步', async () => {
+    await win.evaluate(() => (location.hash = '#/timer'))
+    const frame = await getFrame(/timer\.html/)
+    await frame.waitForSelector('.timer-page', { timeout: 8000 })
+    await frame.waitForSelector('text=启用定时关闭', { timeout: 5000 })
+    // 打开开关 → localStorage timer.enabled 变 true
+    await frame.locator('.row:has-text("启用定时关闭") .switch .track').click()
+    await win.waitForFunction(
+      () => JSON.parse(localStorage.getItem('evening-news:timer') || '{}').enabled === true,
+      null,
+      { timeout: 5000 },
+    )
+    // 关闭复位
+    await frame.locator('.row:has-text("启用定时关闭") .switch .track').click()
+    await win.waitForFunction(
+      () => JSON.parse(localStorage.getItem('evening-news:timer') || '{}').enabled === false,
+      null,
+      { timeout: 5000 },
+    )
+  })
+
+  // ---------- 7. 历史/关于仍在主窗口 SPA 渲染（未拆分） ----------
+  await check('历史页仍在主窗口渲染(未拆分)', async () => {
+    await win.evaluate(() => (location.hash = '#/history'))
+    await win.waitForSelector('.history-page', { timeout: 8000 })
+  })
+  await check('关于页仍在主窗口渲染(未拆分)', async () => {
+    await win.evaluate(() => (location.hash = '#/about'))
+    await win.waitForSelector('.about-page', { timeout: 8000 })
+    await win.waitForSelector('text=应用版本', { timeout: 5000 })
+  })
+
+  // ---------- 8. 播放器无会话守卫仍生效 ----------
+  await check('播放器无会话时重定向到视频库', async () => {
+    await win.evaluate(() => {
+      localStorage.removeItem('evening-news:last-session')
+      localStorage.removeItem('evening-news:playlist-sync')
+    })
+    await win.reload()
+    await win.waitForSelector('.app-root')
+    await win.evaluate(() => (location.hash = '#/recommend'))
+    await win.waitForFunction(() => location.hash.includes('/library'), null, { timeout: 6000 })
+  })
+
+  // ---------- 9. 所有 iframe 页均被预加载（link[rel=prefetch] 注入） ----------
+  await check('启动空闲后 4 个 iframe 页均注入 prefetch 链接', async () => {
+    await win.waitForFunction(
+      () => {
+        const want = ['library.html', 'collection.html', 'settings.html', 'timer.html']
+        const hrefs = Array.from(document.querySelectorAll('head link[rel=prefetch]')).map((l) => l.href)
+        return want.every((f) => hrefs.some((h) => h.includes(f)))
+      },
+      null,
+      { timeout: 8000 },
+    )
+    const n = await win.evaluate(
+      () => document.querySelectorAll('head link[rel=prefetch]').length,
+    )
+    assert(n >= 4, `prefetch 链接数 ${n} < 4`)
+  })
+
+  await app.close()
+
+  console.log('\n================ 运行时错误 ================')
+  console.log('页面未捕获异常(pageerror):', pageErrors.length ? pageErrors : '无')
+  const realConsole = consoleErrors.filter(
+    (t) => !/ERR_(INTERNET|NETWORK|NAME|SOCKET)|404|Failed to load resource|net::|COS|RequestError|连接|timeout|abort/i.test(t),
+  )
+  console.log('控制台错误(排除网络类):', realConsole.length ? realConsole : '无')
+
+  const passed = results.filter((r) => r.ok).length
+  console.log(`\n结果：${passed}/${results.length} 通过`)
+  const fails = results.filter((r) => !r.ok)
+  if (fails.length) {
+    console.log('\n失败项：')
+    for (const f of fails) console.log(`  - ${f.name}: ${f.detail}`)
+  }
+  process.exit(0)
+})().catch((e) => {
+  console.error('探针自身异常：', e)
+  process.exit(1)
+})
