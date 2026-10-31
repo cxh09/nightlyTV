@@ -1,5 +1,5 @@
 // Electron 主进程：加载 Vite 构建产物（dist/index.html）
-const { app, BrowserWindow, Menu, ipcMain, protocol, dialog, Tray, nativeImage, globalShortcut } = require('electron')
+const { app, BrowserWindow, Menu, ipcMain, protocol, dialog, Tray, nativeImage, globalShortcut, nativeTheme } = require('electron')
 const path = require('path')
 const fs = require('fs/promises')
 const fssync = require('fs')
@@ -194,6 +194,8 @@ app.whenReady().then(() => {
   // 主题切换同步原生按钮区配色（一次性注册，窗口重建不重复叠加）
   ipcMain.on('window:set-theme', (_e, dark) => {
     currentDark = !!dark
+    // 让所有 webContents 的 prefers-color-scheme 跟随应用主题（否则内嵌的服务器页会跟系统走，与标题栏错位）
+    nativeTheme.themeSource = currentDark ? 'dark' : 'light'
     // 所有窗口（主窗口 + 公用浏览器窗口）的原生窗口控制键一并换色
     for (const w of BrowserWindow.getAllWindows()) {
       try {

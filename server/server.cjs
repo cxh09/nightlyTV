@@ -1155,11 +1155,11 @@ const UPLOAD_HTML = `<!DOCTYPE html>
 const PROBE_HTML = `<!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>链路对比探针</title><link rel="icon" href="data:,"><style>
-:root{--bg:#0b0b0c;--card:#17171a;--line:#2a2a2e;--fg:#f2f2f4;--dim:#8a8a90;--acc:#fe2c55}
-@media (prefers-color-scheme:light){:root{--bg:#f6f6f8;--card:#fff;--line:#e6e6ea;--fg:#111;--dim:#6b6b72}}
+:root{--bg:#0f0f0f;--card:#252632;--line:#33343f;--fg:#ffffff;--dim:#9a9aa0;--acc:#fe2c55}
+@media (prefers-color-scheme:light){:root{--bg:#f9f9fa;--card:#fff;--line:#e4e4e6;--fg:#161823;--dim:#6b6c74}}
 *{box-sizing:border-box}
 body{margin:0;padding:22px 18px 44px;background:var(--bg);color:var(--fg);
-  font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+  font:15px/1.6 "HarmonyOS Sans SC","PingFang SC",-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;-webkit-text-size-adjust:100%}
 h1{font-size:17px;margin:0 0 4px;font-weight:600}
 p.sub{color:var(--dim);margin:0 0 4px;font-size:12.5px;line-height:1.6}
 .grp{font-size:11.5px;letter-spacing:.09em;color:var(--dim);margin:20px 0 7px;text-transform:uppercase}
@@ -1370,27 +1370,27 @@ btn.onclick=async function(){
 /* ---------- /tools：工具箱入口页 ---------- */
 const TOOLS_HTML = `<!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0c">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f6f8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f0f">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f9f9fa">
 <title>工具箱</title><link rel="icon" href="data:,"><style>
-:root{--bg:#0b0b0c;--card:#17171a;--card2:#1d1d21;--line:#2a2a2e;--fg:#f2f2f4;--dim:#8a8a90;
+:root{--bg:#0f0f0f;--card:#252632;--card2:#33343f;--line:#33343f;--fg:#ffffff;--dim:#9a9aa0;
   --acc:#fe2c55;--accbg:rgba(254,44,85,.13)}
-@media (prefers-color-scheme:light){:root{--bg:#f6f6f8;--card:#fff;--card2:#fafafb;--line:#e6e6ea;
-  --fg:#111;--dim:#6b6b72;--accbg:rgba(254,44,85,.09)}}
+@media (prefers-color-scheme:light){:root{--bg:#f9f9fa;--card:#fff;--card2:#f2f2f4;--line:#e4e4e6;
+  --fg:#161823;--dim:#6b6c74;--accbg:rgba(254,44,85,.08)}}
 *{box-sizing:border-box}
 body{margin:0;padding:34px 18px 46px;background:var(--bg);color:var(--fg);
-  font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+  font:15px/1.6 "HarmonyOS Sans SC","PingFang SC",-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;-webkit-text-size-adjust:100%}
 .wrap{max-width:560px;margin:0 auto}
 .eyebrow{font-size:10.5px;letter-spacing:.17em;color:var(--dim);text-transform:uppercase;opacity:.8}
 h1{font-size:26px;line-height:1.3;margin:9px 0 5px;font-weight:600;letter-spacing:-.01em}
 p.sub{color:var(--dim);margin:0 0 26px;font-size:13px}
 .grid{display:flex;flex-direction:column;gap:10px}
 a.item{display:flex;align-items:center;gap:14px;padding:15px 16px;text-decoration:none;color:inherit;
-  background:var(--card);border:1px solid var(--line);border-radius:15px;
+  background:var(--card);border:1px solid var(--line);border-radius:14px;
   transition:background .18s ease,border-color .18s ease,transform .18s ease}
 a.item:hover{background:var(--card2);border-color:rgba(254,44,85,.45);transform:translateY(-1px)}
 a.item:active{transform:translateY(0) scale(.995)}
-.ico{flex:0 0 42px;width:42px;height:42px;border-radius:12px;background:var(--accbg);color:var(--acc);
+.ico{flex:0 0 42px;width:42px;height:42px;border-radius:11px;background:var(--accbg);color:var(--acc);
   display:flex;align-items:center;justify-content:center}
 .ico svg{width:21px;height:21px;display:block}
 .meta{flex:1;min-width:0}
