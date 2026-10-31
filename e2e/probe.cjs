@@ -214,6 +214,8 @@ function assert(cond, msg) {
     // shell 标题栏左上应有后退/前进两个导航按钮
     assert(await tools.locator('#bar #back').count(), '缺少后退按钮')
     assert(await tools.locator('#bar #fwd').count(), '缺少前进按钮')
+    // 加载指示位于标题左侧（与标题同处居中组内）
+    assert(await tools.locator('#title-wrap #loading').count(), '缺少标题左侧的加载指示')
     // shell 已把主题写进内嵌页 URL（协同约定），据此确认外框与内页主题一致
     const src = await tools.locator('#wv').getAttribute('src')
     assert(/[?&]theme=(dark|light)/.test(src || ''), `webview src 未携带 theme 参数: ${src}`)
