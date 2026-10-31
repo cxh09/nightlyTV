@@ -113,6 +113,32 @@
       width: 100%;
       border: 0;
     }
+    /* 轻提示：浮在内容之上、底部居中（底色取产品 toast 语义色） */
+    #toast {
+      position: absolute;
+      left: 50%;
+      bottom: 28px;
+      transform: translateX(-50%) translateY(6px);
+      max-width: 70%;
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      color: #ffffff;
+      background: #33343f;
+      border: 1px solid #41424c;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    html.light #toast { background: #252632; border-color: #252632; }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    @media (prefers-reduced-motion: reduce) {
+      #toast { transition: none; }
+    }
   </style>
 </head>
 <body>
@@ -132,6 +158,7 @@
     <span id="title-wrap"><span id="loading" hidden></span><span id="title"></span></span>
   </div>
   <webview id="wv"></webview>
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script>
     // 目标地址与初始标题由主进程通过 loadFile 的 query 传入
@@ -148,6 +175,7 @@
     const browseBtn = document.getElementById('browse')
     const titleEl = document.getElementById('title')
     const loadingEl = document.getElementById('loading')
+    const toastEl = document.getElementById('toast')
 
     titleEl.textContent = initTitle
     document.title = initTitle
@@ -183,23 +211,35 @@
     back.addEventListener('click', () => { if (wv.canGoBack()) wv.goBack() })
     fwd.addEventListener('click', () => { if (wv.canGoForward()) wv.goForward() })
 
+    // 轻提示（多次调用只保留最后一个）
+    let toastTimer = null
+    function toast(msg) {
+      toastEl.textContent = msg
+      toastEl.classList.add('show')
+      clearTimeout(toastTimer)
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600)
+    }
+
     // 复制当前页链接（走主进程 clipboard，避开渲染端权限/焦点限制）
-    let copyTimer = null
+    let okTimer = null
     copyBtn.addEventListener('click', async () => {
       if (!currentUrl) return
       const ok = await window.shellHost?.copyText?.(currentUrl)
-      if (!ok) return
+      if (!ok) {
+        toast('复制失败')
+        return
+      }
+      toast('已复制链接')
+      // 按钮本身给一个短暂的成功色反馈
       copyBtn.classList.add('ok')
-      copyBtn.title = '已复制链接'
-      clearTimeout(copyTimer)
-      copyTimer = setTimeout(() => {
-        copyBtn.classList.remove('ok')
-        copyBtn.title = '复制网页链接'
-      }, 1200)
+      clearTimeout(okTimer)
+      okTimer = setTimeout(() => copyBtn.classList.remove('ok'), 1200)
     })
     // 用系统默认浏览器打开当前页（主进程仅放行 http(s)）
-    browseBtn.addEventListener('click', () => {
-      if (currentUrl) window.shellHost?.openExternal?.(currentUrl)
+    browseBtn.addEventListener('click', async () => {
+      if (!currentUrl) return
+      const ok = await window.shellHost?.openExternal?.(currentUrl)
+      if (!ok) toast('无法在浏览器中打开')
     })
 
     // 站内跳转（如 /tools → /probe → /）后的页面也要拿到当前主题
