@@ -178,15 +178,26 @@ async function listTree() {
   return out
 }
 
+/* ---------- 主题协同：外部页跟随宿主窗口（Electron 主窗口）的深浅 ----------
+ * 信号优先级：URL ?theme=dark|light  >  父窗口 postMessage({__theme:true|false})  >  系统 prefers-color-scheme
+ * 页内色板统一挂到 :root[data-theme="dark|light"]；本脚本在 <style> 之前同步执行，避免首帧闪烁。*/
+const THEME_BOOT = `<script>(function(){
+var q=new URLSearchParams(location.search).get('theme');
+function apply(t){document.documentElement.setAttribute('data-theme',t)}
+apply(q==='dark'||q==='light'?q:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+window.__setTheme=apply;
+addEventListener('message',function(e){var d=e.data;if(d&&typeof d.__theme==='boolean')apply(d.__theme?'dark':'light')});
+})();</script>`
+
 /* ---------- 管理台页面：先密码门（6 格输入），通过后再显示上传 + 视频库 ---------- */
 const UPLOAD_HTML = `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f0f">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f3f6">
-<title>媒体服务器 · 管理</title>
+<title>媒体服务器 · 管理</title>${THEME_BOOT}
 <style>
-  /* 语义色板：跟随系统 / 浏览器 prefers-color-scheme 自动切换 */
-  :root{
+  /* 语义色板：data-theme 由 THEME_BOOT 决议（宿主窗口优先，其次系统偏好） */
+  :root,:root[data-theme="dark"]{
     --bg:#0f0f0f; --card:#252632; --line:#33343f;
     --fg:#ffffff; --fg2:#e6e6ea; --fg3:#dcdce2; --dim:#9a9aa0; --muted:#7a7a82;
     --acc:#fe2c55; --on-acc:#ffffff; --ok:#13c15a; --err:#ff4c13; --warn:#ff6a3d; --danger:#e5484d;
@@ -198,8 +209,7 @@ const UPLOAD_HTML = `<!DOCTYPE html>
     --player:#16161c; --player-line:#2c2d3a; --player-fg:#d8d8de;
     color-scheme:dark;
   }
-  @media (prefers-color-scheme:light){
-    :root{
+  :root[data-theme="light"]{
       --bg:#f2f3f6; --card:#ffffff; --line:#e4e5e9;
       --fg:#17181c; --fg2:#2b2c31; --fg3:#3a3b40; --dim:#6b6c74; --muted:#8a8b93;
       --acc:#fe2c55; --on-acc:#ffffff; --ok:#0f9e48; --err:#d93a0b; --warn:#c2410c; --danger:#d92d20;
@@ -210,7 +220,6 @@ const UPLOAD_HTML = `<!DOCTYPE html>
       --overlay:rgba(18,18,22,.35); --scrim:rgba(12,12,15,.55); --shadow:rgba(20,20,24,.16);
       --player:#f7f8fa; --player-line:#e4e5e9; --player-fg:#2b2c31;
       color-scheme:light;
-    }
   }
   *{box-sizing:border-box}
   body{font-family:"HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0;padding:0}
@@ -1154,9 +1163,9 @@ const UPLOAD_HTML = `<!DOCTYPE html>
 /* ---------- 链路对比探针 /probe：一次点击依次测 80 / 443 / 8443 三条路径 ---------- */
 const PROBE_HTML = `<!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>链路对比探针</title><link rel="icon" href="data:,"><style>
-:root{--bg:#0f0f0f;--card:#252632;--line:#33343f;--fg:#ffffff;--dim:#9a9aa0;--acc:#fe2c55}
-@media (prefers-color-scheme:light){:root{--bg:#f9f9fa;--card:#fff;--line:#e4e4e6;--fg:#161823;--dim:#6b6c74}}
+<title>链路对比探针</title><link rel="icon" href="data:,">${THEME_BOOT}<style>
+:root,:root[data-theme="dark"]{--bg:#0f0f0f;--card:#252632;--line:#33343f;--fg:#ffffff;--dim:#9a9aa0;--acc:#fe2c55}
+:root[data-theme="light"]{--bg:#f9f9fa;--card:#fff;--line:#e4e4e6;--fg:#161823;--dim:#6b6c74}
 *{box-sizing:border-box}
 body{margin:0;padding:22px 18px 44px;background:var(--bg);color:var(--fg);
   font:15px/1.6 "HarmonyOS Sans SC","PingFang SC",-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;-webkit-text-size-adjust:100%}
@@ -1372,11 +1381,11 @@ const TOOLS_HTML = `<!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f0f">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f9f9fa">
-<title>工具箱</title><link rel="icon" href="data:,"><style>
-:root{--bg:#0f0f0f;--card:#252632;--card2:#33343f;--line:#33343f;--fg:#ffffff;--dim:#9a9aa0;
+<title>工具箱</title><link rel="icon" href="data:,">${THEME_BOOT}<style>
+:root,:root[data-theme="dark"]{--bg:#0f0f0f;--card:#252632;--card2:#33343f;--line:#33343f;--fg:#ffffff;--dim:#9a9aa0;
   --acc:#fe2c55;--accbg:rgba(254,44,85,.13)}
-@media (prefers-color-scheme:light){:root{--bg:#f9f9fa;--card:#fff;--card2:#f2f2f4;--line:#e4e4e6;
-  --fg:#161823;--dim:#6b6c74;--accbg:rgba(254,44,85,.08)}}
+:root[data-theme="light"]{--bg:#f9f9fa;--card:#fff;--card2:#f2f2f4;--line:#e4e4e6;
+  --fg:#161823;--dim:#6b6c74;--accbg:rgba(254,44,85,.08)}
 *{box-sizing:border-box}
 body{margin:0;padding:34px 18px 46px;background:var(--bg);color:var(--fg);
   font:15px/1.6 "HarmonyOS Sans SC","PingFang SC",-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;-webkit-text-size-adjust:100%}

@@ -113,11 +113,22 @@
     titleEl.textContent = initTitle
     document.title = initTitle
 
-    // 主题：初始由 query.dark 决定，后续由主进程 window.__setTheme 推送切换
-    function applyTheme(dark) {
-      document.documentElement.classList.toggle('light', !dark)
+    // 主题协同：本窗口的深浅来自 query.dark（主进程下发），再传给内嵌的远程页
+    // 两条通道：初次加载写进 URL 的 ?theme=（页内可在首帧前决议）+ 每次变化/翻页 postMessage({__theme})
+    let dark = params.get('dark') !== '0'
+    function pushTheme() {
+      try {
+        if (wv.contentWindow) wv.contentWindow.postMessage({ __theme: dark }, '*')
+      } catch {
+        /* webview 尚未就绪，忽略 */
+      }
     }
-    applyTheme(params.get('dark') !== '0')
+    function applyTheme(next) {
+      dark = next !== false
+      document.documentElement.classList.toggle('light', !dark)
+      pushTheme()
+    }
+    document.documentElement.classList.toggle('light', !dark)
     window.__setTheme = applyTheme
 
     function syncNav() {
@@ -128,8 +139,10 @@
     back.addEventListener('click', () => { if (wv.canGoBack()) wv.goBack() })
     fwd.addEventListener('click', () => { if (wv.canGoForward()) wv.goForward() })
 
-    wv.addEventListener('dom-ready', syncNav)
-    wv.addEventListener('did-navigate', syncNav)
+    // 站内跳转（如 /tools → /probe → /）后的页面也要拿到当前主题
+    function syncNavAndTheme() { syncNav(); pushTheme() }
+    wv.addEventListener('dom-ready', syncNavAndTheme)
+    wv.addEventListener('did-navigate', syncNavAndTheme)
     wv.addEventListener('did-navigate-in-page', syncNav)
     wv.addEventListener('did-stop-loading', syncNav)
     wv.addEventListener('page-title-updated', (e) => {
@@ -141,7 +154,17 @@
       }
     })
 
-    if (target) wv.setAttribute('src', target)
+    // 目标地址附上当前主题
+    function urlWithTheme(u) {
+      try {
+        const x = new URL(u)
+        x.searchParams.set('theme', dark ? 'dark' : 'light')
+        return x.href
+      } catch {
+        return u
+      }
+    }
+    if (target) wv.setAttribute('src', urlWithTheme(target))
   </script>
 </body>
 </html>
