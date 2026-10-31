@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>浏览器</title>
+  <style>
+    /* 主题变量：默认深色，html.light 覆盖为浅色（与主窗口 overlay 配色对齐） */
+    :root {
+      --bg: #0f0f0f;
+      --border: #232323;
+      --title: #dcdcdc;
+      --nav: #cfcfcf;
+      --nav-hover-bg: #2a2a2a;
+      --nav-hover-fg: #ffffff;
+      --nav-disabled: #55565a;
+    }
+    html.light {
+      --bg: #f9f9fa;
+      --border: #e3e3e3;
+      --title: #161823;
+      --nav: #444444;
+      --nav-hover-bg: #e6e6e8;
+      --nav-hover-fg: #161823;
+      --nav-disabled: #b4b4b8;
+    }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--title);
+      font-family: system-ui, "Microsoft YaHei", "PingFang SC", sans-serif;
+      overflow: hidden;
+    }
+    body { display: flex; flex-direction: column; }
+    /* 顶部标题栏：与主窗口同款 40px 高度、整条可拖拽；右侧 138px 留给原生窗口控制键 */
+    #bar {
+      position: relative;
+      height: 40px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding-left: 10px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      -webkit-app-region: drag;
+      user-select: none;
+    }
+    .navbtn {
+      -webkit-app-region: no-drag;
+      width: 30px;
+      height: 30px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--nav);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .navbtn:hover:not(:disabled) { background: var(--nav-hover-bg); color: var(--nav-hover-fg); }
+    .navbtn:disabled { color: var(--nav-disabled); cursor: default; }
+    .navbtn svg { width: 18px; height: 18px; }
+    #title {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      transform: translateX(-50%);
+      max-width: 50%;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--title);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+    webview {
+      flex: 1;
+      width: 100%;
+      border: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <button id="back" class="navbtn" title="后退" disabled aria-label="后退">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+    </button>
+    <button id="fwd" class="navbtn" title="前进" disabled aria-label="前进">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+    </button>
+    <span id="title"></span>
+  </div>
+  <webview id="wv"></webview>
+
+  <script>
+    // 目标地址与初始标题由主进程通过 loadFile 的 query 传入
+    const params = new URLSearchParams(location.search)
+    const target = params.get('url') || ''
+    const initTitle = params.get('title') || ''
+
+    const wv = document.getElementById('wv')
+    const back = document.getElementById('back')
+    const fwd = document.getElementById('fwd')
+    const titleEl = document.getElementById('title')
+
+    titleEl.textContent = initTitle
+    document.title = initTitle
+
+    // 主题：初始由 query.dark 决定，后续由主进程 window.__setTheme 推送切换
+    function applyTheme(dark) {
+      document.documentElement.classList.toggle('light', !dark)
+    }
+    applyTheme(params.get('dark') !== '0')
+    window.__setTheme = applyTheme
+
+    function syncNav() {
+      back.disabled = !wv.canGoBack()
+      fwd.disabled = !wv.canGoForward()
+    }
+
+    back.addEventListener('click', () => { if (wv.canGoBack()) wv.goBack() })
+    fwd.addEventListener('click', () => { if (wv.canGoForward()) wv.goForward() })
+
+    wv.addEventListener('dom-ready', syncNav)
+    wv.addEventListener('did-navigate', syncNav)
+    wv.addEventListener('did-navigate-in-page', syncNav)
+    wv.addEventListener('did-stop-loading', syncNav)
+    wv.addEventListener('page-title-updated', (e) => {
+      const t = e && e.title
+      if (t) {
+        titleEl.textContent = t
+        // 窗口名称直接跟随页面标题（Electron 窗口标题取自顶层 document.title）
+        document.title = t
+      }
+    })
+
+    if (target) wv.setAttribute('src', target)
+  </script>
+</body>
+</html>

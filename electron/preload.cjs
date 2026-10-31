@@ -16,11 +16,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 托盘模式开关 / 唤回主窗口（定时确认弹窗前调用）
   setTrayMode: (on) => ipcRenderer.invoke('app:set-tray-mode', on),
   showWindow: () => ipcRenderer.invoke('window:show'),
+  // 云端上传：主进程用独立窗口打开媒体服务器管理台
+  openUploadWindow: () => ipcRenderer.invoke('window:open-upload'),
+  // 工具箱：主进程用独立窗口打开服务器配置工具页（标题"配置工具"）
+  openToolsWindow: () => ipcRenderer.invoke('window:open-tools'),
   // 媒体键接管开关 / 订阅主进程下发的硬件媒体键事件
   setMediaKeys: (on) => ipcRenderer.invoke('app:set-media-keys', on),
   onMediaKey: (cb) => ipcRenderer.on('media-key', (_e, action) => cb(action)),
   // 关于页：应用版本与运行时环境
   appInfo: () => ipcRenderer.invoke('app:info'),
+  // 云端服务器地址：读取 / 修改（持久化，下次启动生效）
+  getServerBase: () => ipcRenderer.invoke('app:get-server-base'),
+  setServerBase: (url) => ipcRenderer.invoke('app:set-server-base', url),
   // 定时结束动作：关闭程序 / 关机
   quitApp: () => ipcRenderer.invoke('app:quit'),
   shutdownSystem: () => ipcRenderer.invoke('system:shutdown'),

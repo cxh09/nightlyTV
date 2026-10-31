@@ -2,21 +2,36 @@
 const { app, BrowserWindow, Menu, ipcMain, protocol, dialog, Tray, nativeImage, globalShortcut } = require('electron')
 const path = require('path')
 const fs = require('fs/promises')
+const fssync = require('fs')
 const { createReadStream } = require('fs')
 const { Readable } = require('stream')
-const COS = require('cos-nodejs-sdk-v5')
 
-// 云端模式：腾讯云 COS 私有桶（只读 + 列桶权限）
-// 注意：AK/SK 内嵌于桌面端源码，仅适用于个人本地使用；如需分发请改用临时密钥(STS)
-const CLOUD = {
-  SecretId: 'AKID5tVu64qTwCG7mETXQ7KNRZYKuGPG0Xt4',
-  SecretKey: '1qRGtJYcVTCj5EAsOhniwynPnzzoW2NW',
-  Bucket: 'video-1310313140',
-  Region: 'ap-guangzhou',
-  Prefix: '', // 媒体库根在桶内的前缀，空表示桶根
+// 云端模式：自建媒体服务器（替代腾讯云 COS）
+// 部署：先运行 `node server/server.cjs`，服务器地址可在设置页调整（持久化到 userData/config.json，
+// 下次启动生效）；未配置时回退环境变量 SERVER_BASE，再回退内置默认地址。
+// 上传与云端管理（删除/重命名/生成封面）均由该服务器的管理台提供，上传密码在服务器端校验。
+const DEFAULT_SERVER_BASE = 'https://static.cxhhh.cn'
+
+// 规范化：去首尾空白与末尾斜杠，仅接受 http(s) 绝对地址，非法返回 null
+function normalizeBase(v) {
+  const s = String(v || '').trim().replace(/\/+$/, '')
+  if (!s) return ''
+  return /^https?:\/\/.+/i.test(s) ? s : null
 }
-let cosClient = null
-const getCos = () => (cosClient ||= new COS({ SecretId: CLOUD.SecretId, SecretKey: CLOUD.SecretKey }))
+
+function resolveServerBase() {
+  try {
+    const saved = normalizeBase(
+      JSON.parse(fssync.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8')).serverBase,
+    )
+    if (saved) return saved
+  } catch {
+    /* 无配置文件/非法 JSON → 走默认 */
+  }
+  return normalizeBase(process.env.SERVER_BASE) || DEFAULT_SERVER_BASE
+}
+
+let serverBase = resolveServerBase()
 
 // 自定义 media 协议：以流式 + Range 支持向渲染端提供本地视频文件
 protocol.registerSchemesAsPrivileged([
@@ -49,6 +64,9 @@ const overlayFor = (dark) =>
     ? { color: '#0f0f0f', symbolColor: '#ffffff', ...OVERLAY }
     : { color: '#f9f9fa', symbolColor: '#161823', ...OVERLAY }
 
+// 当前主题（由主窗口渲染端通过 window:set-theme 同步），公用浏览器窗口据此跟随深/浅色
+let currentDark = true
+
 /* ---------- 托盘模式：关窗仅隐藏，应用与定时调度继续运行 ---------- */
 let tray = null
 let trayModeOn = false
@@ -80,6 +98,44 @@ function createTray() {
 function destroyTray() {
   tray?.destroy()
   tray = null
+}
+
+/* ---------- 公用浏览器窗口：自绘标题栏(左上前进/后退) + webview 加载目标地址 ----------
+ * 标题栏与主窗口同款：titleBarStyle hidden + 右侧原生窗口控制键(titleBarOverlay)，
+ * 顶部 40px 由 browser-shell.html 自绘，左侧放前进/后退按钮。单例按 key 复用。*/
+const browserWins = new Map() // key -> BrowserWindow
+function openBrowserWindow(key, { title, url }) {
+  const existing = browserWins.get(key)
+  if (existing && !existing.isDestroyed()) {
+    existing.show()
+    existing.focus()
+    return existing
+  }
+  const win = new BrowserWindow({
+    width: 1100,
+    height: 760,
+    minWidth: 640,
+    minHeight: 420,
+    backgroundColor: currentDark ? '#0f0f0f' : '#f9f9fa',
+    title,
+    icon: path.join(__dirname, isDev ? '../public/logo.png' : '../dist/logo.png'),
+    titleBarStyle: 'hidden',
+    titleBarOverlay: overlayFor(currentDark),
+    autoHideMenuBar: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: true, // shell 内用 <webview> 承载远程内容
+    },
+  })
+  win.on('closed', () => {
+    if (browserWins.get(key) === win) browserWins.delete(key)
+  })
+  win.loadFile(path.join(__dirname, 'browser-shell.html'), {
+    query: { url, title, dark: currentDark ? '1' : '0' },
+  })
+  browserWins.set(key, win)
+  return win
 }
 
 function createWindow() {
@@ -137,8 +193,23 @@ app.whenReady().then(() => {
 
   // 主题切换同步原生按钮区配色（一次性注册，窗口重建不重复叠加）
   ipcMain.on('window:set-theme', (_e, dark) => {
-    const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
-    if (win) win.setTitleBarOverlay(overlayFor(!!dark))
+    currentDark = !!dark
+    // 所有窗口（主窗口 + 公用浏览器窗口）的原生窗口控制键一并换色
+    for (const w of BrowserWindow.getAllWindows()) {
+      try {
+        w.setTitleBarOverlay(overlayFor(currentDark))
+      } catch {
+        /* 个别窗口不支持则跳过 */
+      }
+    }
+    // 推送自绘标题栏配色切换给已打开的公用浏览器窗口
+    for (const w of browserWins.values()) {
+      if (!w.isDestroyed()) {
+        w.webContents
+          .executeJavaScript(`window.__setTheme && window.__setTheme(${currentDark})`)
+          .catch(() => {})
+      }
+    }
   })
 
   // 登记可读路径：传入项既按目录也按其所在目录放行（视频文件 → 其文件夹）
@@ -226,6 +297,18 @@ app.whenReady().then(() => {
   // 定时确认弹窗前唤回窗口（隐藏状态下用户需能看到/取消）
   ipcMain.handle('window:show', () => showMainWindow())
 
+  // 云端上传：公用浏览器窗口打开媒体服务器管理台（单例，已开则聚焦）
+  ipcMain.handle('window:open-upload', () => {
+    openBrowserWindow('upload', { title: '上传视频', url: `${serverBase}/` })
+    return true
+  })
+
+  // 工具箱：公用浏览器窗口打开服务器配置工具页 /tools（单例，已开则聚焦）
+  ipcMain.handle('window:open-tools', () => {
+    openBrowserWindow('tools', { title: '配置工具', url: `${serverBase}/tools` })
+    return true
+  })
+
   /* ---------- 硬件媒体键接管：全局快捷键 → 向渲染端下发 media-key ---------- */
   // 注：接管后音量/静音键控制播放器而非系统主音量；可在设置页关掉本开关交还系统
   const MEDIA_KEYS = [
@@ -270,6 +353,31 @@ app.whenReady().then(() => {
     node: process.versions.node,
     platform: process.platform,
   }))
+
+  /* ---------- 云端服务器地址：设置页读取/修改（持久化 config.json，下次启动生效） ---------- */
+  ipcMain.handle('app:get-server-base', () => ({ base: serverBase, default: DEFAULT_SERVER_BASE }))
+  ipcMain.handle('app:set-server-base', async (_e, val) => {
+    const norm = normalizeBase(val)
+    if (norm === null) return { ok: false, error: '地址需以 http:// 或 https:// 开头', base: serverBase }
+    try {
+      const file = path.join(app.getPath('userData'), 'config.json')
+      let cfg = {}
+      try {
+        cfg = JSON.parse(await fs.readFile(file, 'utf8')) || {}
+      } catch {
+        cfg = {}
+      }
+      // 清空 = 恢复默认地址，否则写入自定义地址
+      if (!norm || norm === DEFAULT_SERVER_BASE) delete cfg.serverBase
+      else cfg.serverBase = norm
+      await fs.mkdir(path.dirname(file), { recursive: true })
+      await fs.writeFile(file, JSON.stringify(cfg, null, 2))
+      serverBase = norm || DEFAULT_SERVER_BASE
+      return { ok: true, base: serverBase }
+    } catch (err) {
+      return { ok: false, error: String(err.message || err), base: serverBase }
+    }
+  })
 
   // 定时结束后的动作：关闭程序 / 关机
   ipcMain.handle('app:quit', () => {
@@ -354,74 +462,26 @@ function registerLibraryIpc() {
   })
 }
 
-/* ---------- 云端模式 IPC：列桶建库 / 预签名 URL ---------- */
-// 视频 relKey → 封面 key：.player/<去扩展名>.jpg，与本地命名规则一致
-const coverKeyFor = (relKey) => '.player/' + relKey.replace(/\.[^.]+$/, '') + '.jpg'
-
-// 分页列出前缀下全部对象 key（跳过目录占位）
-async function listAllKeys(prefix) {
-  const cos = getCos()
-  const keys = []
-  let marker
-  do {
-    const data = await new Promise((res, rej) =>
-      cos.getBucket(
-        { Bucket: CLOUD.Bucket, Region: CLOUD.Region, Prefix: prefix, Marker: marker, MaxKeys: 1000 },
-        (err, d) => (err ? rej(err) : res(d)),
-      ),
-    )
-    for (const it of data.Contents || []) if (!it.Key.endsWith('/')) keys.push(it.Key)
-    marker = data.IsTruncated ? data.NextMarker : undefined
-  } while (marker)
-  return keys
-}
+/* ---------- 云端模式 IPC：向自建媒体服务器取列表 / 拼取流 URL ----------
+ * 与前端契约保持一致：cloud:scan 返回 { videos, collections }，每项含 { name, cloudKey, coverKey }；
+ * cloud:sign(key) 返回可直接被 <video>/<img> 加载的 http URL（服务器已支持 Range 与 CORS）。
+ * 因无需签名，cloudSign 仅为拼接 URL，但保留同名 IPC 以免改动前端。*/
+const mediaUrlFor = (key) => `${serverBase}/media/` + String(key).split('/').map(encodeURIComponent).join('/')
 
 function registerCloudIpc() {
   ipcMain.handle('cloud:scan', async () => {
-    const prefix = CLOUD.Prefix
-    const byName = (a, b) => a.name.localeCompare(b.name, 'zh')
-    const out = { videos: [], collections: [] }
-    const colMap = new Map()
-    let keys = []
     try {
-      keys = await listAllKeys(prefix)
+      const r = await fetch(`${serverBase}/api/list`, { signal: AbortSignal.timeout(8000) })
+      if (!r.ok) return { videos: [], collections: [] }
+      const d = await r.json()
+      return { videos: Array.isArray(d.videos) ? d.videos : [], collections: Array.isArray(d.collections) ? d.collections : [] }
     } catch {
-      return out // 列桶失败，返回空结构
+      return { videos: [], collections: [] } // 服务器不可达时返回空结构，不阻断 UI
     }
-    for (const fullKey of keys) {
-      const relKey = prefix ? fullKey.slice(prefix.length) : fullKey
-      if (relKey.startsWith('.player/')) continue // 封面目录不参与列表
-      if (!VIDEO_EXT.test(relKey)) continue
-      const segments = relKey.split('/')
-      const name = segments[segments.length - 1].replace(VIDEO_EXT, '')
-      const item = { name, cloudKey: fullKey, coverKey: coverKeyFor(relKey) }
-      if (segments.length === 1) {
-        out.videos.push(item)
-      } else {
-        const colName = segments[0]
-        if (!colMap.has(colName)) colMap.set(colName, { name: colName, videos: [] })
-        colMap.get(colName).videos.push(item)
-      }
-    }
-    for (const c of colMap.values()) {
-      c.videos.sort(byName)
-      if (c.videos.length) out.collections.push(c)
-    }
-    out.videos.sort(byName)
-    out.collections.sort(byName)
-    return out
   })
 
-  // 为单个 key 生成预签名 GET URL（封面小图 / 点击时才取视频）
-  ipcMain.handle('cloud:sign', async (_e, key) => {
-    if (!key) return null
-    return new Promise((res) =>
-      getCos().getObjectUrl(
-        { Bucket: CLOUD.Bucket, Region: CLOUD.Region, Key: key, Expires: 3600 },
-        (err, d) => res(err ? null : String(d.Url).replace(/^http:/, 'https:')),
-      ),
-    )
-  })
+  // key → 取流 URL（封面小图 / 点击播放时取视频），由服务器按 Range 流式返回
+  ipcMain.handle('cloud:sign', async (_e, key) => (key ? mediaUrlFor(key) : null))
 }
 
 app.on('window-all-closed', () => {

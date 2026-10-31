@@ -4,7 +4,11 @@
     <div class="shell">
       <SideBar :is-dark="isDark" @toggle-theme="toggleTheme" />
       <div class="main-col">
-        <main ref="contentEl" class="content" :class="isPlayer ? 'flush' : 'panel'">
+        <main
+          ref="contentEl"
+          class="content"
+          :class="[isPlayer ? 'flush' : 'panel', { 'is-iframe': iframeSrc }]"
+        >
           <!-- iframe 页面：视频库/合集详情/设置/定时器 -->
           <iframe
             v-if="iframeSrc"
@@ -75,12 +79,11 @@ router.onError(() => {
 })
 
 // 真·预加载：启动后趁空闲提前下好懒加载分片，用户点过去时秒开、不再出现“资源预加载中”胶囊
-// - SPA 页（历史/关于）：dynamic import 预热同一分片
+// - SPA 页（历史）：dynamic import 预热同一分片
 // - iframe 页（视频库/合集/设置/定时器）：注入 <link rel=prefetch>，后台拉取独立 HTML
 //   及其 preload 扫描到的子资源（构建产物已内联 modulepreload），命中缓存后切页秒开
 function prefetchLazyChunks() {
   import('./components/HistoryPage.vue').catch(() => {})
-  import('./components/AboutPage.vue').catch(() => {})
   prefetchIframePages()
 }
 
@@ -300,6 +303,8 @@ onUnmounted(() => {
   padding-top: 4px;
 }
 .content.flush { padding-top: 0; }
+/* iframe 页自带滚动，父容器不再滚，避免右侧出现双滚动条 */
+.content.is-iframe { overflow: hidden; }
 
 /* 定时结束动作确认弹窗 */
 .stop-mask {
@@ -350,6 +355,7 @@ onUnmounted(() => {
 
 /* iframe 页面填充整个内容区 */
 .page-iframe {
+  display: block; /* 去掉 inline 基线间隙，使 iframe 精确铺满父容器，不再撑出外层滚动条 */
   width: 100%;
   height: 100%;
   border: none;

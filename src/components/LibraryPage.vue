@@ -15,6 +15,7 @@
         </template>
       </div>
       <template v-if="isCloud">
+        <button class="btn" :disabled="!cloudReady" @click="openUpload">上传</button>
         <button class="btn ghost" :disabled="loading || !cloudReady" @click="scan">刷新</button>
       </template>
       <template v-else>
@@ -100,7 +101,7 @@ const data = ref({ videos: [], collections: [] })
 const loading = ref(false)
 
 const isCloud = computed(() => mode.value === 'cloud')
-const cloudLabel = 'video-1310313140'
+const cloudLabel = '媒体服务器'
 const rootName = computed(() => (root.value ? root.value.replace(/[\\/]+$/, '').split(/[\\/]/).pop() : ''))
 const isEmpty = computed(() => !data.value.videos.length && !data.value.collections.length)
 const allVideos = (d) => [...d.videos, ...d.collections.flatMap((c) => c.videos)]
@@ -123,6 +124,11 @@ async function choose() {
 
 function scan() {
   return isCloud.value ? scanCloud() : scanLocal()
+}
+
+// 云端上传：用独立 Electron 窗口打开媒体服务器管理台（主进程负责开窗）
+function openUpload() {
+  api?.openUploadWindow?.()
 }
 
 async function scanLocal() {

@@ -4,6 +4,23 @@ import '../styles/fonts.css'
 import '../styles/tokens.css'
 import { syncPlaylistToStorage } from '../data/playerStore'
 import { syncCollectionToStorage } from '../data/collectionStore'
+import regularUrl from '../assets/fonts/HarmonyOS_Sans_SC_Regular.ttf?url'
+import mediumUrl from '../assets/fonts/HarmonyOS_Sans_SC_Medium.ttf?url'
+import boldUrl from '../assets/fonts/HarmonyOS_Sans_SC_Bold.ttf?url'
+
+// 字体预加载：HTML 解析阶段就发起字体下载（早于 CSSOM 应用到首绘），
+// 配合 font-display:block 把字体就绪前的短暂空白压到最低；主窗口已缓存同一字体 URL 时近乎瞬时。
+function preloadFonts() {
+  for (const href of [regularUrl, mediumUrl, boldUrl]) {
+    const link = document.createElement('link')
+    link.rel = 'preload'
+    link.as = 'font'
+    link.type = 'font/ttf'
+    link.crossOrigin = 'anonymous'
+    link.href = href
+    document.head.appendChild(link)
+  }
+}
 
 // iframe 内容是独立 document，父窗口的 dark 属性 / 主题 CSS 变量不会自动传导过来。
 // 这里让 iframe 跟随父窗口主题，并把 html/body 背景置透明以露出父窗口灰底面板。
@@ -102,6 +119,7 @@ export function mountIframePage(component) {
 
   const app = createApp(component)
   app.use(router)
+  preloadFonts()
   bridgeElectronApi()
   initTheme()
   app.mount('#app')

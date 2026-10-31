@@ -54,11 +54,13 @@ function assert(cond, msg) {
   }
 
   // ---------- 0. 基础外壳仍在主窗口 ----------
-  await check('侧栏主导航含 播放器/视频库/历史', async () => {
+  await check('侧栏主导航含 播放器/视频库，历史在下方工具区', async () => {
     await win.waitForSelector('.sidebar .nav-list', { timeout: 8000 })
-    for (const t of ['播放器', '视频库', '历史']) {
+    for (const t of ['播放器', '视频库']) {
       assert(await win.locator(`.sidebar .nav-item >> text=${t}`).count(), `缺少导航项 ${t}`)
     }
+    assert(!(await win.locator('.sidebar .nav-item >> text=历史').count()), '历史不应再在主导航')
+    assert(await win.locator('.sidebar .bottom-tools a[title="历史"]').count(), '下方工具区缺少历史入口')
   })
 
   // ---------- 1. 核心 bug：视频库 iframe 首屏初始化不应冒泡弹回播放器 ----------
@@ -183,15 +185,37 @@ function assert(cond, msg) {
     )
   })
 
-  // ---------- 7. 历史/关于仍在主窗口 SPA 渲染（未拆分） ----------
+  // ---------- 7. 历史仍在主窗口 SPA 渲染（未拆分），关于已迁入设置页 ----------
   await check('历史页仍在主窗口渲染(未拆分)', async () => {
     await win.evaluate(() => (location.hash = '#/history'))
     await win.waitForSelector('.history-page', { timeout: 8000 })
   })
-  await check('关于页仍在主窗口渲染(未拆分)', async () => {
-    await win.evaluate(() => (location.hash = '#/about'))
-    await win.waitForSelector('.about-page', { timeout: 8000 })
-    await win.waitForSelector('text=应用版本', { timeout: 5000 })
+  await check('设置页 iframe 内渲染"关于"段与"云端"服务器地址段', async () => {
+    await win.evaluate(() => (location.hash = '#/settings'))
+    const frame = await getFrame(/settings\.html/)
+    await frame.waitForSelector('.settings-page', { timeout: 8000 })
+    await frame.waitForSelector('text=应用版本', { timeout: 5000 })
+    await frame.waitForSelector('text=晚间新闻', { timeout: 5000 })
+    await frame.waitForSelector('text=服务器地址', { timeout: 5000 })
+  })
+
+  // ---------- 7.5 工具按钮：主进程新窗口打开配置工具 ----------
+  await check('点击工具按钮弹出新窗口(配置工具)', async () => {
+    const before = app.windows().length
+    // CSS 属性精确匹配 title="工具" 的按钮
+    await win.locator('.sidebar .bottom-tools button[title="工具"]').click()
+    const t0 = Date.now()
+    while (Date.now() - t0 < 8000 && app.windows().length <= before) {
+      await win.waitForTimeout(120)
+    }
+    assert(app.windows().length > before, '未弹出新窗口')
+    const tools = app.windows()[app.windows().length - 1]
+    await tools.waitForSelector('#bar', { timeout: 8000 })
+    // shell 标题栏左上应有后退/前进两个导航按钮
+    assert(await tools.locator('#bar #back').count(), '缺少后退按钮')
+    assert(await tools.locator('#bar #fwd').count(), '缺少前进按钮')
+    await tools.waitForTimeout(800)
+    await tools.close()
   })
 
   // ---------- 8. 播放器无会话守卫仍生效 ----------

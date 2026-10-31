@@ -14,6 +14,9 @@
     </div>
 
     <div class="bottom-tools">
+      <router-link class="tool" :class="{ active: route.path === '/history' }" to="/history" title="历史">
+        <SvgIcon name="history" :size="22" :filled="false" />
+      </router-link>
       <div class="timer-wrap" ref="timerWrap">
         <button ref="timerBtn" class="tool" :class="{ active: timerActive }" title="定时关闭" @click="togglePanel">
           <SvgIcon name="timer" :size="22" :filled="false" />
@@ -64,14 +67,15 @@
       <router-link class="tool" :class="{ active: route.path === '/settings' }" to="/settings" title="设置">
         <SvgIcon name="settings" :size="22" :filled="false" />
       </router-link>
-      <router-link class="tool" :class="{ active: route.path === '/about' }" to="/about" title="关于">
-        <SvgIcon name="info" :size="22" :filled="false" />
-      </router-link>
       <button class="tool" :title="isFullscreen ? '退出全屏' : '全屏'" @click="toggleFullscreen">
         <SvgIcon :name="isFullscreen ? 'minimize' : 'maximize'" :size="22" :filled="false" />
       </button>
       <button class="tool" :class="{ active: isDark }" title="深色/浅色模式" @click="$emit('toggle-theme')">
         <SvgIcon :name="isDark ? 'sun' : 'moon'" :size="22" :filled="false" />
+      </button>
+      <!-- 工具：独立窗口打开服务器配置工具页 -->
+      <button class="tool" title="工具" @click="openTools">
+        <SvgIcon name="wrench" :size="22" :filled="false" />
       </button>
     </div>
   </nav>
@@ -87,6 +91,11 @@ defineProps({ isDark: Boolean })
 defineEmits(['toggle-theme'])
 
 const route = useRoute()
+
+// 工具按钮：主进程新窗口打开"配置工具"（服务器 /tools）
+function openTools() {
+  window.electronAPI?.openToolsWindow?.()
+}
 
 // 定时关闭：倒计时分钟快捷选项 + 自定义时长
 const TIMER_MINUTES = [10, 15, 20, 30]
@@ -157,7 +166,6 @@ const isActive = (item) =>
 const mainNav = [
   { key: 'player', label: '播放器', icon: 'tv', path: '/recommend' },
   { key: 'library', label: '视频库', icon: 'library', path: '/library' },
-  { key: 'history', label: '历史', icon: 'history', path: '/history' },
 ]
 </script>
 

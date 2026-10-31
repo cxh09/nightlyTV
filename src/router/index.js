@@ -25,6 +25,5 @@ export default createRouter({
     { path: '/timer', component: { render: () => null } },
     // 仍由 SPA router-view 渲染的页面
     { path: '/history', component: () => import('../components/HistoryPage.vue'), meta: { lazy: true } },
-    { path: '/about', component: () => import('../components/AboutPage.vue'), meta: { lazy: true } },
   ],
 })
