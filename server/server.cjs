@@ -189,13 +189,25 @@ window.__setTheme=apply;
 addEventListener('message',function(e){var d=e.data;if(d&&typeof d.__theme==='boolean')apply(d.__theme?'dark':'light')});
 })();</script>`
 
+/* ---------- 滚动条自绘：对齐产品样式（8px 细条 + 圆头 + 透明轨道） ----------
+ * 默认给深色半透明值，data-theme="light" 时换浅色，与各页“深色为底、浅色覆盖”的结构一致；
+ * 只用 ::-webkit-scrollbar 系列：Chromium 121+ 一旦设了 scrollbar-color 会改走标准绘制并忽略 webkit 规则。*/
+const SCROLL_CSS = `
+  :root{--sb:rgba(255,255,255,.34);--sb-h:rgba(255,255,255,.6)}
+  :root[data-theme="light"]{--sb:rgba(22,24,35,.34);--sb-h:rgba(22,24,35,.6)}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:var(--sb);border-radius:4px}
+  ::-webkit-scrollbar-thumb:hover{background:var(--sb-h)}
+  ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+`
+
 /* ---------- 管理台页面：先密码门（6 格输入），通过后再显示上传 + 视频库 ---------- */
 const UPLOAD_HTML = `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f0f">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f3f6">
 <title>媒体服务器 · 管理</title>${THEME_BOOT}
-<style>
+<style>${SCROLL_CSS}
   /* 语义色板：data-theme 由 THEME_BOOT 决议（宿主窗口优先，其次系统偏好） */
   :root,:root[data-theme="dark"]{
     --bg:#0f0f0f; --card:#252632; --line:#33343f;
@@ -1163,7 +1175,7 @@ const UPLOAD_HTML = `<!DOCTYPE html>
 /* ---------- 链路对比探针 /probe：一次点击依次测 80 / 443 / 8443 三条路径 ---------- */
 const PROBE_HTML = `<!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>链路对比探针</title><link rel="icon" href="data:,">${THEME_BOOT}<style>
+<title>链路对比探针</title><link rel="icon" href="data:,">${THEME_BOOT}<style>${SCROLL_CSS}
 :root,:root[data-theme="dark"]{--bg:#0f0f0f;--card:#252632;--line:#33343f;--fg:#ffffff;--dim:#9a9aa0;--acc:#fe2c55}
 :root[data-theme="light"]{--bg:#f9f9fa;--card:#fff;--line:#e4e4e6;--fg:#161823;--dim:#6b6c74}
 *{box-sizing:border-box}
@@ -1381,7 +1393,7 @@ const TOOLS_HTML = `<!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f0f">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f9f9fa">
-<title>工具箱</title><link rel="icon" href="data:,">${THEME_BOOT}<style>
+<title>工具箱</title><link rel="icon" href="data:,">${THEME_BOOT}<style>${SCROLL_CSS}
 :root,:root[data-theme="dark"]{--bg:#0f0f0f;--card:#252632;--card2:#33343f;--line:#33343f;--fg:#ffffff;--dim:#9a9aa0;
   --acc:#fe2c55;--accbg:rgba(254,44,85,.13)}
 :root[data-theme="light"]{--bg:#f9f9fa;--card:#fff;--card2:#f2f2f4;--line:#e4e4e6;
