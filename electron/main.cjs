@@ -1,5 +1,5 @@
 // Electron 主进程：加载 Vite 构建产物（dist/index.html）
-const { app, BrowserWindow, Menu, ipcMain, protocol, dialog, Tray, nativeImage, globalShortcut, nativeTheme } = require('electron')
+const { app, BrowserWindow, Menu, ipcMain, protocol, dialog, Tray, nativeImage, globalShortcut, nativeTheme, clipboard, shell } = require('electron')
 const path = require('path')
 const fs = require('fs/promises')
 const fssync = require('fs')
@@ -126,6 +126,7 @@ function openBrowserWindow(key, { title, url }) {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true, // shell 内用 <webview> 承载远程内容
+      preload: path.join(__dirname, 'browser-shell-preload.cjs'), // 仅暴露复制/外部打开
     },
   })
   win.on('closed', () => {
@@ -355,6 +356,25 @@ app.whenReady().then(() => {
     node: process.versions.node,
     platform: process.platform,
   }))
+
+  /* ---------- 公用浏览器窗口标题栏动作：复制链接 / 系统浏览器打开 ---------- */
+  ipcMain.handle('shell:copy-text', (_e, text) => {
+    const s = String(text || '')
+    if (!s || s.length > 4096) return false
+    clipboard.writeText(s)
+    return true
+  })
+  // 仅允许 http(s)，避免把 file:// 等本地路径交给外部程序
+  ipcMain.handle('shell:open-external', async (_e, url) => {
+    const s = String(url || '')
+    if (!/^https?:\/\/.+/i.test(s)) return false
+    try {
+      await shell.openExternal(s)
+      return true
+    } catch {
+      return false
+    }
+  })
 
   /* ---------- 云端服务器地址：设置页读取/修改（持久化 config.json，下次启动生效） ---------- */
   ipcMain.handle('app:get-server-base', () => ({ base: serverBase, default: DEFAULT_SERVER_BASE }))

@@ -216,6 +216,14 @@ function assert(cond, msg) {
     assert(await tools.locator('#bar #fwd').count(), '缺少前进按钮')
     // 加载指示位于标题左侧（与标题同处居中组内）
     assert(await tools.locator('#title-wrap #loading').count(), '缺少标题左侧的加载指示')
+    // 复制链接 / 浏览器打开两个动作位，且专用 preload 已挂上（否则点不动）
+    assert(await tools.locator('#bar #copy').count(), '缺少复制链接按钮')
+    assert(await tools.locator('#bar #browse').count(), '缺少浏览器打开按钮')
+    await tools.waitForFunction(
+      () => typeof window.shellHost?.copyText === 'function' && typeof window.shellHost?.openExternal === 'function',
+      null,
+      { timeout: 8000 },
+    )
     // shell 已把主题写进内嵌页 URL（协同约定），据此确认外框与内页主题一致
     const src = await tools.locator('#wv').getAttribute('src')
     assert(/[?&]theme=(dark|light)/.test(src || ''), `webview src 未携带 theme 参数: ${src}`)
