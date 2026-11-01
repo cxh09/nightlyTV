@@ -15,7 +15,6 @@
       --nav-hover-fg: #ffffff;
       --nav-disabled: #55565a;
       --acc: #fe2c55;
-      --ok: #13c15a;
     }
     html.light {
       --bg: #f9f9fa;
@@ -26,7 +25,6 @@
       --nav-hover-fg: #161823;
       --nav-disabled: #b4b4b8;
       --acc: #fe2c55;
-      --ok: #13c15a;
     }
     html, body {
       margin: 0;
@@ -67,8 +65,6 @@
     .navbtn:hover:not(:disabled) { background: var(--nav-hover-bg); color: var(--nav-hover-fg); }
     .navbtn:disabled { color: var(--nav-disabled); cursor: default; }
     .navbtn svg { width: 18px; height: 18px; }
-    /* 复制成功反馈：短暂变成功色 */
-    .navbtn.ok { color: var(--ok); }
     #title {
       font-size: 14px;
       font-weight: 500;
@@ -113,12 +109,12 @@
       width: 100%;
       border: 0;
     }
-    /* 轻提示：浮在内容之上、底部居中（底色取产品 toast 语义色） */
+    /* 轻提示：浮在内容之上、顶部居中（紧靠标题栏下方，底色取产品 toast 语义色） */
     #toast {
       position: absolute;
       left: 50%;
-      bottom: 28px;
-      transform: translateX(-50%) translateY(6px);
+      top: 52px;
+      transform: translateX(-50%) translateY(-6px);
       max-width: 70%;
       padding: 8px 14px;
       border-radius: 10px;
@@ -221,7 +217,6 @@
     }
 
     // 复制当前页链接（走主进程 clipboard，避开渲染端权限/焦点限制）
-    let okTimer = null
     copyBtn.addEventListener('click', async () => {
       if (!currentUrl) return
       const ok = await window.shellHost?.copyText?.(currentUrl)
@@ -230,10 +225,6 @@
         return
       }
       toast('已复制链接')
-      // 按钮本身给一个短暂的成功色反馈
-      copyBtn.classList.add('ok')
-      clearTimeout(okTimer)
-      okTimer = setTimeout(() => copyBtn.classList.remove('ok'), 1200)
     })
     // 用系统默认浏览器打开当前页（主进程仅放行 http(s)）
     browseBtn.addEventListener('click', async () => {

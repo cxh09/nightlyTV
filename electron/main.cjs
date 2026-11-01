@@ -112,9 +112,9 @@ function openBrowserWindow(key, { title, url }) {
     return existing
   }
   const win = new BrowserWindow({
-    width: 1100,
-    height: 760,
-    minWidth: 640,
+    width: 600,
+    height: 800,
+    minWidth: 480, // 要允许收到 600 默认宽，否则会被最小宽度卡住
     minHeight: 420,
     backgroundColor: currentDark ? '#0f0f0f' : '#f9f9fa',
     title,

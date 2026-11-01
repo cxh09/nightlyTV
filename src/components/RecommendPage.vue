@@ -504,6 +504,7 @@ onMounted(async () => {
   playerStore.startIndex = 0
   // 向定时调度器与媒体键暴露控制句柄
   playbackHandle.pause = () => art?.video.pause?.()
+  playbackHandle.play = () => art?.video.play?.()?.catch?.(() => {})
   playbackHandle.toggle = () => {
     if (!art) return
     art.video.paused ? art.video.play().catch(() => {}) : art.video.pause()
@@ -530,6 +531,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   saveMemory()
   playbackHandle.pause = null
+  playbackHandle.play = null
   playbackHandle.toggle = null
   playbackHandle.next = null
   playbackHandle.prev = null

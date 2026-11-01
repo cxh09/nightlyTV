@@ -45,9 +45,13 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SideBar from './components/SideBar.vue'
 import TitleBar from './components/TitleBar.vue'
-import { timer, playbackHandle, stopCountdown } from './data/timer'
+import { timer, playbackHandle } from './data/timer'
 import { settings } from './data/settings'
-import { pullPlaylistFromStorage } from './data/playerStore'
+import {
+  playerStore,
+  pullPlaylistFromStorage,
+  restoreLastSession,
+} from './data/playerStore'
 import { pullCollectionFromStorage } from './data/collectionStore'
 
 // 仅在 Electron 内显示自绘标题栏，普通浏览器保持原布局
@@ -107,16 +111,35 @@ const schedulePrefetch = () => {
   }
 }
 
-/* ---------- 定时关闭调度：倒计时到点触发 ---------- */
+/* ---------- 定时调度：到点开始 / 到点结束（均只触发一次） ---------- */
 const api = typeof window !== 'undefined' ? window.electronAPI : null
-// 定时关闭：倒计时归零即触发（1 秒轮询，误差 ≤1s），触发后自动关闭开关
+
+// 到点开始：唤回窗口并续播上次会话（列表 + 条目进度），播放器自带 autoplay
+function startScheduledPlayback() {
+  api?.showWindow?.()
+  // 优先内存会话 → 上次收盘会话（带断点索引）→ 其它 frame 刚写入的列表
+  if (!playerStore.playlist.length) {
+    if (!restoreLastSession()) pullPlaylistFromStorage()
+  }
+  if (!playerStore.playlist.length) return // 从未播过：无内容可续，仅不执行播放
+  if (route.path === '/recommend') playbackHandle.play?.() // 已在播放器页：直接继续播
+  else router.push('/recommend')
+}
+
+// 1 秒轮询：startAt / stopAt 到点各自消费一次，两者都耗尽即自动关闭开关（不隔天重复）
 function timerTick() {
-  if (!timer.enabled || !timer.endAt) return
-  if (Date.now() >= timer.endAt) {
-    stopCountdown()
+  if (!timer.enabled) return
+  const now = Date.now()
+  if (timer.startAt && now >= timer.startAt) {
+    timer.startAt = 0
+    startScheduledPlayback()
+  }
+  if (timer.stopAt && now >= timer.stopAt) {
+    timer.stopAt = 0
     playbackHandle.pause?.()
     if (timer.afterStop === 'close' || timer.afterStop === 'shutdown') openStopConfirm(timer.afterStop)
   }
+  if (!timer.startAt && !timer.stopAt) timer.enabled = false
 }
 let timerIv = null
 

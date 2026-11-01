@@ -18,49 +18,85 @@
         <SvgIcon name="history" :size="22" :filled="false" />
       </router-link>
       <div class="timer-wrap" ref="timerWrap">
-        <button ref="timerBtn" class="tool" :class="{ active: timerActive }" title="定时关闭" @click="togglePanel">
+        <button ref="timerBtn" class="tool" :class="{ active: timerActive }" title="定时播放" @click="togglePanel">
           <SvgIcon name="timer" :size="22" :filled="false" />
         </button>
         <div v-if="timerOpen" class="timer-panel" :style="panelStyle">
           <div class="tp-head">
-            <span>定时关闭</span>
+            <span>定时播放</span>
             <label class="tp-switch">
               <input type="checkbox" v-model="timer.enabled" />
               <span class="tp-knob"></span>
             </label>
           </div>
           <div class="tp-body" :class="{ off: !timer.enabled }">
-            <div class="tp-cap">多少分钟后停止播放</div>
-            <div class="tp-chips">
+            <!-- 定时方式：固定时刻 / 相对延时 / 快捷倒计时 -->
+            <div class="tp-modes">
               <button
-                v-for="m in TIMER_MINUTES"
-                :key="m"
+                v-for="m in TIMER_MODES"
+                :key="m.value"
                 type="button"
-                class="tp-chip"
-                :class="{ on: timer.enabled && timer.minutes === m }"
-                @click="startCountdown(m)"
-              >{{ m }}分</button>
+                class="tp-chip sm"
+                :class="{ on: timer.mode === m.value }"
+                @click="setMode(m.value)"
+              >{{ m.label }}</button>
             </div>
-            <div class="tp-custom">
-              <input
-                type="number"
-                v-model.number="customMin"
-                min="1"
-                max="1440"
-                placeholder="自定义"
-                title="1-1440 分钟"
-                @keyup.enter="applyCustom"
-              />
-              <span class="tp-unit">分</span>
-              <button type="button" class="tp-go" @click="applyCustom">开始</button>
-            </div>
-            <div v-if="timer.enabled && timer.endAt" class="tp-remain">剩余 {{ timerRemain }}</div>
+
+            <template v-if="timer.mode === 'clock'">
+              <div class="tp-cap">什么时候开始 / 结束播放</div>
+              <div class="tp-times">
+                <input type="time" v-model="clockStart" @change="applyClockNow" />
+                <span class="tp-arrow">→</span>
+                <input type="time" v-model="clockStop" @change="applyClockNow" />
+              </div>
+              <div class="tp-hint">结束早于开始算作次日；到点各触发一次</div>
+            </template>
+
+            <template v-else-if="timer.mode === 'delay'">
+              <div class="tp-cap">延时开始，播够自动结束</div>
+              <div class="tp-times">
+                <input type="number" v-model.number="delayMin" min="0" max="1440" @change="applyDelayNow" />
+                <span class="tp-unit">分后开始</span>
+                <input type="number" v-model.number="playMin" min="1" max="1440" @change="applyDelayNow" />
+                <span class="tp-unit">分结束</span>
+              </div>
+            </template>
+
+            <template v-else>
+              <div class="tp-cap">多少分钟后停止播放</div>
+              <div class="tp-modes">
+                <button
+                  v-for="m in TIMER_MINUTES"
+                  :key="m"
+                  type="button"
+                  class="tp-chip"
+                  :class="{ on: timer.enabled && timer.minutes === m }"
+                  @click="startCountdown(m)"
+                >{{ m }}分</button>
+              </div>
+              <div class="tp-custom">
+                <input
+                  type="number"
+                  v-model.number="customMin"
+                  min="1"
+                  max="1440"
+                  placeholder="自定义"
+                  title="1-1440 分钟"
+                  @keyup.enter="applyCustom"
+                />
+                <span class="tp-unit">分</span>
+                <button type="button" class="tp-go" @click="applyCustom">开始</button>
+              </div>
+            </template>
+
+            <div v-if="timer.enabled" class="tp-remain">{{ summary }}</div>
             <div class="tp-sep"></div>
             <div class="tp-cap">停止播放后</div>
             <label class="tp-opt"><input type="radio" value="none" v-model="timer.afterStop" /><span>保持原样</span></label>
             <label class="tp-opt"><input type="radio" value="close" v-model="timer.afterStop" /><span>关闭程序</span></label>
             <label class="tp-opt"><input type="radio" value="shutdown" v-model="timer.afterStop" /><span>关机</span></label>
           </div>
+          <div v-if="timer.enabled" class="tp-note">需保持程序运行（可开启托盘）</div>
           <router-link class="tp-more" to="/timer" @click="timerOpen = false">定时详情页</router-link>
         </div>
       </div>
@@ -85,7 +121,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import SvgIcon from './SvgIcon.vue'
-import { timer, startCountdown } from '../data/timer'
+import { timer, startCountdown, applyClock, applyDelay, timerSummary } from '../data/timer'
 
 defineProps({ isDark: Boolean })
 defineEmits(['toggle-theme'])
@@ -97,24 +133,53 @@ function openTools() {
   window.electronAPI?.openToolsWindow?.()
 }
 
-// 定时关闭：倒计时分钟快捷选项 + 自定义时长
+// 定时播放：三种方式——固定时刻 / 相对延时 / 快捷倒计时（都只触发一次）
+const TIMER_MODES = [
+  { value: 'clock', label: '时刻' },
+  { value: 'delay', label: '延时' },
+  { value: 'countdown', label: '倒计时' },
+]
 const TIMER_MINUTES = [10, 15, 20, 30]
 const customMin = ref(null)
 function applyCustom() {
   const m = Math.floor(Number(customMin.value))
   if (Number.isFinite(m) && m >= 1 && m <= 1440) startCountdown(m)
 }
-// 面板打开时每秒刷新"剩余"显示
+
+// 输入框绑定本地 ref，改动即折算成绝对时间戳生效
+const clockStart = ref(timer.clockStart)
+const clockStop = ref(timer.clockStop)
+const delayMin = ref(timer.delayMin)
+const playMin = ref(timer.playMin)
+function applyClockNow() {
+  applyClock(clockStart.value, clockStop.value)
+}
+function applyDelayNow() {
+  applyDelay(delayMin.value, playMin.value)
+}
+// 切模式即按该模式现有参数生效一次
+function setMode(m) {
+  if (timer.mode === m) return
+  timer.mode = m
+  if (m === 'clock') applyClockNow()
+  else if (m === 'delay') applyDelayNow()
+  else startCountdown(timer.minutes || 30)
+}
+// 定时页（子 iframe）改动会经 linkStorage 同步过来，回写到输入框
+watch(
+  () => [timer.clockStart, timer.clockStop, timer.delayMin, timer.playMin],
+  ([cs, cp, dm, pm]) => {
+    clockStart.value = cs
+    clockStop.value = cp
+    delayMin.value = dm
+    playMin.value = pm
+  },
+)
+
+// 面板打开时每秒刷新“剩余”等实时摘要
 const nowTick = ref(Date.now())
 let tickIv = null
-function timerRemainFn() {
-  if (!timer.endAt) return ''
-  const diff = Math.max(0, timer.endAt - nowTick.value)
-  const m = Math.floor(diff / 60000)
-  const s = Math.floor((diff % 60000) / 1000)
-  return `${m}分${String(s).padStart(2, '0')}秒`
-}
-const timerRemain = computed(timerRemainFn)
+const summary = computed(() => timerSummary(nowTick.value))
 
 // 定时面板：点击图标展开/收起，fixed 定位以脱离侧栏 overflow 裁切；点面板外关闭
 const timerWrap = ref(null)
@@ -258,12 +323,12 @@ const mainNav = [
   flex-direction: column;
   gap: 8px;
 }
-.tp-chips {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+.tp-modes {
+  display: flex;
   gap: 6px;
 }
 .tp-chip {
+  flex: 1;
   height: 30px;
   border-radius: 8px;
   font-size: 12px;
@@ -278,6 +343,33 @@ const mainNav = [
   background: var(--color-primary);
   border-color: var(--color-primary);
   font-weight: 600;
+}
+/* 时刻 / 延时 输入行 */
+.tp-times {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tp-times input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--color-text-t0);
+  background: var(--color-bg-b2);
+  border: 1px solid var(--color-line-l3);
+}
+.tp-times input:focus { outline: none; border-color: var(--color-primary); }
+.tp-times input::-webkit-outer-spin-button,
+.tp-times input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.tp-times input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
+.tp-arrow { font-size: 12px; color: var(--color-text-t3); }
+.tp-hint {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--color-text-t4);
 }
 .tp-custom {
   display: flex;
@@ -316,6 +408,11 @@ const mainNav = [
   font-size: 12px;
   color: var(--color-primary);
   font-variant-numeric: tabular-nums;
+}
+.tp-note {
+  font-size: 11px;
+  text-align: center;
+  color: var(--color-text-t4);
 }
 .tp-sep { height: 1px; background: var(--color-line-l3); margin: 2px 0; }
 .tp-cap { font-size: 12px; color: var(--color-text-t3); }

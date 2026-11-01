@@ -11,7 +11,7 @@ const DEFAULTS = {
   defaultVolume: 60,     // 默认音量（0-100，播放器按 /100 使用）
   ambient: true,         // 氛围光开关
   ambientIntensity: 25,  // 氛围光强度（设置页 5-60，映射 opacity 0.05-0.6）
-  trayMode: false,       // 关窗最小化到托盘（定时关闭在后台仍可触发）
+  trayMode: false,       // 关窗最小化到托盘（定时播放在后台仍可触发）
   mediaKeys: true,       // 接管硬件媒体键（播放/暂停、上下曲、音量、静音）
 }
 

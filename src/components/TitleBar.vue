@@ -24,7 +24,7 @@ import { playerStore } from '../data/playerStore'
 import { timer } from '../data/timer'
 import SvgIcon from './SvgIcon.vue'
 
-// 定时关闭运行中时，在“正在播放”右侧展示剩余时间胶囊（xx分xx秒后停止播放并关机）
+// 定时播放运行中时，在“正在播放”右侧展示时间胶囊：未到开始时间提示多久起播，之后提示多久停止
 const ACTION_LABEL = { none: '', close: '并关闭程序', shutdown: '并关机' }
 const nowTick = ref(Date.now())
 let tickIv = null
@@ -40,8 +40,14 @@ function fmt(sec) {
   return h > 0 ? `${h}小时${m}分${s}秒` : `${m}分${s}秒`
 }
 const timerText = computed(() => {
-  if (!timer.enabled || !timer.endAt) return ''
-  const sec = Math.max(0, Math.floor((timer.endAt - nowTick.value) / 1000))
+  if (!timer.enabled) return ''
+  const now = nowTick.value
+  // 定时开始尚未触发：还有多久自动起播
+  if (timer.startAt && now < timer.startAt) {
+    return `${fmt(Math.floor((timer.startAt - now) / 1000))}后开始播放`
+  }
+  if (!timer.stopAt) return ''
+  const sec = Math.max(0, Math.floor((timer.stopAt - now) / 1000))
   return `${fmt(sec)}后停止播放${ACTION_LABEL[timer.afterStop] || ''}`
 })
 
