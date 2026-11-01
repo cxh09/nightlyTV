@@ -14,14 +14,24 @@
     </div>
 
     <div class="bottom-tools">
-      <router-link class="tool" :class="{ active: route.path === '/history' }" to="/history" title="历史">
-        <SvgIcon name="history" :size="22" :filled="false" />
-      </router-link>
+      <!-- 弹层灰色遮罩：只铺内容区（避开顶部拖拽标题栏与左侧导航栏），点遮罩由全局 mousedown 收起 -->
+      <div v-if="popPhase !== 'closed'" class="tp-mask"></div>
+      <div class="hist-wrap" ref="histWrap">
+        <button class="tool" :class="{ active: popOpen && popKind === 'history' }" title="观看历史" @click="togglePop('history')">
+          <SvgIcon name="history" :size="22" :filled="false" />
+        </button>
+        <div v-if="popPhase === 'loading' && popKind === 'history'" class="tp-loading" role="status" aria-label="加载中"></div>
+        <div v-if="popOpen && popKind === 'history'" class="pop-panel history-panel">
+          <HistoryPage />
+        </div>
+      </div>
       <div class="timer-wrap" ref="timerWrap">
-        <button ref="timerBtn" class="tool" :class="{ active: timerActive }" title="定时播放" @click="togglePanel">
+        <button class="tool" :class="{ active: timerActive }" title="定时播放" @click="togglePop('timer')">
           <SvgIcon name="timer" :size="22" :filled="false" />
         </button>
-        <div v-if="timerOpen" class="timer-panel" :style="panelStyle">
+        <!-- 过渡期：居中转个小圈，0.5s 后换成面板 -->
+        <div v-if="popPhase === 'loading' && popKind === 'timer'" class="tp-loading" role="status" aria-label="加载中"></div>
+        <div v-if="popOpen && popKind === 'timer'" class="pop-panel timer-panel">
           <div class="tp-head">
             <span>定时播放</span>
             <label class="tp-switch">
@@ -97,7 +107,7 @@
             <label class="tp-opt"><input type="radio" value="shutdown" v-model="timer.afterStop" /><span>关机</span></label>
           </div>
           <div v-if="timer.enabled" class="tp-note">需保持程序运行（可开启托盘）</div>
-          <router-link class="tp-more" to="/timer" @click="timerOpen = false">定时详情页</router-link>
+          <router-link class="tp-more" to="/timer" @click="closePop">定时详情页</router-link>
         </div>
       </div>
       <router-link class="tool" :class="{ active: route.path === '/settings' }" to="/settings" title="设置">
@@ -121,6 +131,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import SvgIcon from './SvgIcon.vue'
+import HistoryPage from './HistoryPage.vue'
 import { timer, startCountdown, applyClock, applyDelay, timerSummary } from '../data/timer'
 
 defineProps({ isDark: Boolean })
@@ -176,34 +187,51 @@ watch(
   },
 )
 
-// 面板打开时每秒刷新“剩余”等实时摘要
+// 面板展开时每秒刷新“剩余”等实时摘要（tick 由下方 timerPhase 监听驱动）
 const nowTick = ref(Date.now())
 let tickIv = null
 const summary = computed(() => timerSummary(nowTick.value))
 
-// 定时面板：点击图标展开/收起，fixed 定位以脱离侧栏 overflow 裁切；点面板外关闭
+// 侧栏弹层（观看历史 / 定时播放）共用一套分阶段状态：点图标先出遮罩 + 居中 loading，0.5s 后展开面板
 const timerWrap = ref(null)
-const timerBtn = ref(null)
-const timerOpen = ref(false)
-const panelStyle = ref({})
+const histWrap = ref(null)
+const popPhase = ref('closed') // closed 收起 | loading 遮罩+加载中 | open 面板已展开
+const popKind = ref(null) // 'history' | 'timer'
+const popOpen = computed(() => popPhase.value === 'open')
 const timerActive = computed(() => timer.enabled)
-watch(timerOpen, (open) => {
-  clearInterval(tickIv)
-  if (open) {
+const LOADING_DELAY_MS = 500
+let openTimer = null
+
+function openPop(kind) {
+  clearTimeout(openTimer)
+  popKind.value = kind
+  popPhase.value = 'loading'
+  openTimer = setTimeout(() => {
     nowTick.value = Date.now()
-    tickIv = setInterval(() => (nowTick.value = Date.now()), 1000)
-  }
+    popPhase.value = 'open'
+  }, LOADING_DELAY_MS)
+}
+function closePop() {
+  clearTimeout(openTimer)
+  popPhase.value = 'closed'
+}
+// 同一图标：开→关 / 关→开；另一图标：直接切过去
+function togglePop(kind) {
+  if (popKind.value === kind && popPhase.value !== 'closed') closePop()
+  else openPop(kind)
+}
+// 定时面板展开期间每秒刷新“剩余”等实时摘要
+watch(popPhase, (phase) => {
+  clearInterval(tickIv)
+  if (phase === 'open' && popKind.value === 'timer') tickIv = setInterval(() => (nowTick.value = Date.now()), 1000)
 })
-function positionPanel() {
-  const r = timerBtn.value?.getBoundingClientRect()
-  if (r) panelStyle.value = { left: `${r.right + 8}px`, bottom: `${window.innerHeight - r.bottom}px` }
-}
-function togglePanel() {
-  timerOpen.value = !timerOpen.value
-  if (timerOpen.value) positionPanel()
-}
+// 切页（历史续播进播放器、定时详情页等）后自动收起弹层
+watch(() => route.path, closePop)
+// 点弹层内部（含所属按钮）不关闭；其余区域与遮罩一律收起
 function onDocDown(e) {
-  if (timerOpen.value && timerWrap.value && !timerWrap.value.contains(e.target)) timerOpen.value = false
+  if (popPhase.value === 'closed') return
+  if (timerWrap.value?.contains(e.target) || histWrap.value?.contains(e.target)) return
+  closePop()
 }
 
 // 全屏切换（Web Fullscreen API，Electron 下同样生效）
@@ -223,6 +251,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', onFsChange)
   document.removeEventListener('mousedown', onDocDown)
   clearInterval(tickIv)
+  clearTimeout(openTimer)
 })
 
 const isActive = (item) =>
@@ -308,20 +337,85 @@ const mainNav = [
 .tool:hover { background: var(--color-fill-hover); color: var(--color-text-t0); }
 .tool.active { color: var(--color-primary); }
 
-/* 定时面板：fixed 脱离侧栏裁切，锚在按钮右侧、底边对齐向上展开 */
-.timer-wrap { display: flex; }
-.timer-panel {
+/* 定时面板遮罩：灰色半透明，覆盖内容区（避开 40px 可拖拽标题栏与 72px 导航栏） */
+.tp-mask {
+  position: fixed;
+  left: var(--navigation-width);
+  right: 0;
+  top: var(--titlebar-height);
+  bottom: 0;
+  z-index: 55;
+  background: rgba(0, 0, 0, 0.45);
+}
+/* 浅色模式下同样背景压深一点更聚焦，但比深色温和 */
+:root:not([dark]) .tp-mask { background: rgba(0, 0, 0, 0.28); }
+
+/* 过渡期 loading：与工具窗标题栏同款弧圈（主色整圈 + 顶部透明缺口），居中旋转 */
+.tp-loading {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 60;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  border: 2px solid var(--color-primary);
+  border-top-color: transparent;
+  animation: tp-spin 0.7s linear infinite;
+}
+@keyframes tp-spin {
+  to { transform: rotate(360deg); }
+}
+/* 降级：偏好减少动效时转慢，不直接去掉动画 */
+@media (prefers-reduced-motion: reduce) {
+  .tp-loading { animation-duration: 2.4s; }
+  .timer-panel { animation: none; }
+}
+
+/* 侧栏弹层通用：fixed 脱离侧栏裁切，全屏居中弹出 */
+.timer-wrap,
+.hist-wrap { display: flex; }
+.pop-panel {
   position: fixed;
   z-index: 60;
-  width: 216px;
-  padding: 12px;
-  border-radius: 12px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 14px;
+  border-radius: 14px;
   background: var(--color-bg-b1);
   border: 1px solid var(--color-line-l3);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.36);
+  animation: tp-pop 0.18s ease-out;
+}
+/* 定时面板：窄卡片，字段纵向堆叠 */
+.timer-panel {
+  width: 240px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+/* 观看历史：大号居中窗口，记录多时窗口内部滚动 */
+.history-panel {
+  width: min(620px, calc(100vw - 160px));
+  max-height: min(680px, calc(100vh - 120px));
+  padding: 16px 18px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+/* 嵌入弹层时去掉页级外边距，由窗口内边距控制 */
+.history-panel :deep(.history-page) { padding: 0; }
+/* loading → 面板：轻微缩放淡入，衔接不生硬 */
+@keyframes tp-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
 }
 .tp-modes {
   display: flex;

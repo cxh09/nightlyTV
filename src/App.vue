@@ -83,11 +83,10 @@ router.onError(() => {
 })
 
 // 真·预加载：启动后趁空闲提前下好懒加载分片，用户点过去时秒开、不再出现“资源预加载中”胶囊
-// - SPA 页（历史）：dynamic import 预热同一分片
 // - iframe 页（视频库/合集/设置/定时器）：注入 <link rel=prefetch>，后台拉取独立 HTML
 //   及其 preload 扫描到的子资源（构建产物已内联 modulepreload），命中缓存后切页秒开
+// 观看历史已并入侧栏随主包加载，无需再预热分片
 function prefetchLazyChunks() {
-  import('./components/HistoryPage.vue').catch(() => {})
   prefetchIframePages()
 }
 

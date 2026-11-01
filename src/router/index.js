@@ -23,7 +23,6 @@ export default createRouter({
     { path: '/collection', component: { render: () => null } },
     { path: '/settings', component: { render: () => null } },
     { path: '/timer', component: { render: () => null } },
-    // 仍由 SPA router-view 渲染的页面
-    { path: '/history', component: () => import('../components/HistoryPage.vue'), meta: { lazy: true } },
+    // 观看历史已改为侧栏居中弹层（SideBar 内直接渲染 HistoryPage），不再占用路由
   ],
 })

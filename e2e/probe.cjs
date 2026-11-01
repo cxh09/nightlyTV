@@ -60,7 +60,7 @@ function assert(cond, msg) {
       assert(await win.locator(`.sidebar .nav-item >> text=${t}`).count(), `缺少导航项 ${t}`)
     }
     assert(!(await win.locator('.sidebar .nav-item >> text=历史').count()), '历史不应再在主导航')
-    assert(await win.locator('.sidebar .bottom-tools a[title="历史"]').count(), '下方工具区缺少历史入口')
+    assert(await win.locator('.sidebar .bottom-tools button[title="观看历史"]').count(), '下方工具区缺少历史入口')
   })
 
   // ---------- 1. 核心 bug：视频库 iframe 首屏初始化不应冒泡弹回播放器 ----------
@@ -164,20 +164,20 @@ function assert(cond, msg) {
   })
 
   // ---------- 6. 定时器独立页 iframe 渲染 ----------
-  await check('定时器 iframe 渲染"定时关闭"页并可开关同步', async () => {
+  await check('定时器 iframe 渲染"定时播放"页并可开关同步', async () => {
     await win.evaluate(() => (location.hash = '#/timer'))
     const frame = await getFrame(/timer\.html/)
     await frame.waitForSelector('.timer-page', { timeout: 8000 })
-    await frame.waitForSelector('text=启用定时关闭', { timeout: 5000 })
+    await frame.waitForSelector('text=启用定时播放', { timeout: 5000 })
     // 打开开关 → localStorage timer.enabled 变 true
-    await frame.locator('.row:has-text("启用定时关闭") .switch .track').click()
+    await frame.locator('.row:has-text("启用定时播放") .switch .track').click()
     await win.waitForFunction(
       () => JSON.parse(localStorage.getItem('evening-news:timer') || '{}').enabled === true,
       null,
       { timeout: 5000 },
     )
     // 关闭复位
-    await frame.locator('.row:has-text("启用定时关闭") .switch .track').click()
+    await frame.locator('.row:has-text("启用定时播放") .switch .track').click()
     await win.waitForFunction(
       () => JSON.parse(localStorage.getItem('evening-news:timer') || '{}').enabled === false,
       null,
@@ -185,10 +185,54 @@ function assert(cond, msg) {
     )
   })
 
-  // ---------- 7. 历史仍在主窗口 SPA 渲染（未拆分），关于已迁入设置页 ----------
-  await check('历史页仍在主窗口渲染(未拆分)', async () => {
+  // ---------- 7. 观看历史已改为侧栏居中弹层（遮罩 → loading → 面板），不再是路由页 ----------
+  // Electron 窗口下 viewportSize() 为 null，视口尺寸从页面取 innerWidth/Height
+  async function viewport() {
+    return win.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  }
+  // 取居中弹层的几何中心与视口中心的偏差（px）
+  async function centerOffset(sel) {
+    const box = await win.locator(sel).boundingBox()
+    if (!box) throw new Error(`${sel} 不可见，拿不到 boundingBox`)
+    const vp = await viewport()
+    return {
+      dx: Math.round(box.x + box.width / 2 - vp.width / 2),
+      dy: Math.round(box.y + box.height / 2 - vp.height / 2),
+    }
+  }
+  await check('历史弹层：点图标先出遮罩与 loading，面板不在 loading 阶段提前出现', async () => {
+    await win.locator('.sidebar .bottom-tools button[title="观看历史"]').click()
+    await win.waitForSelector('.tp-mask', { timeout: 2000 })
+    await win.waitForSelector('.tp-loading', { timeout: 2000 })
+    assert(!(await win.locator('.history-panel').count()), 'loading 阶段就弹出了面板')
+    await win.waitForSelector('.history-panel', { timeout: 3000 })
+  })
+  await check('历史面板全屏居中（中心偏差≤2px）且窗口内可点行续播', async () => {
+    const { dx, dy } = await centerOffset('.history-panel')
+    assert(Math.abs(dx) <= 2 && Math.abs(dy) <= 2, `历史面板未居中 dx=${dx} dy=${dy}`)
+    assert(await win.locator('.history-panel .history-page').count(), '居中窗口内未渲染历史列表')
+  })
+  await check('点遮罩收起弹层，遮罩一并消失', async () => {
+    const vp = await viewport()
+    await win.mouse.click(vp.width - 12, vp.height - 12) // 遮罩区右下角，必在面板外
+    await win.waitForSelector('.history-panel', { state: 'detached', timeout: 2000 })
+    await win.waitForSelector('.tp-mask', { state: 'detached', timeout: 2000 })
+  })
+  await check('定时弹层同样居中，与历史互斥（不共存）且再点图标可收起', async () => {
+    await win.locator('.sidebar .bottom-tools button[title="定时播放"]').click()
+    await win.waitForSelector('.timer-panel', { timeout: 3000 })
+    const { dx, dy } = await centerOffset('.timer-panel')
+    assert(Math.abs(dx) <= 2 && Math.abs(dy) <= 2, `定时面板未居中 dx=${dx} dy=${dy}`)
+    assert(!(await win.locator('.history-panel').count()), '两个弹层同时打开')
+    await win.locator('.sidebar .bottom-tools button[title="定时播放"]').click()
+    await win.waitForSelector('.timer-panel', { state: 'detached', timeout: 2000 })
+  })
+  await check('历史不再是路由页（#/history 走兜底重定向）', async () => {
     await win.evaluate(() => (location.hash = '#/history'))
-    await win.waitForSelector('.history-page', { timeout: 8000 })
+    await win.waitForTimeout(600)
+    assert(!(await win.locator('.history-page').count()), '#/history 仍渲染了历史页')
+    const hash = await win.evaluate(() => location.hash)
+    assert(hash !== '#/history', `#/history 未被兜底重定向，当前 ${hash}`)
   })
   await check('设置页 iframe 内渲染"关于"段与"云端"服务器地址段', async () => {
     await win.evaluate(() => (location.hash = '#/settings'))
