@@ -15,6 +15,10 @@
       --nav-hover-fg: #ffffff;
       --nav-disabled: #55565a;
       --acc: #fe2c55;
+      --toast-bg: #33343f;
+      --toast-fg: #ffffff;
+      --toast-border: #41424c;
+      --toast-shadow: rgba(0, 0, 0, 0.28);
     }
     html.light {
       --bg: #f9f9fa;
@@ -25,6 +29,10 @@
       --nav-hover-fg: #161823;
       --nav-disabled: #b4b4b8;
       --acc: #fe2c55;
+      --toast-bg: #ffffff;
+      --toast-fg: #161823;
+      --toast-border: #e3e3e3;
+      --toast-shadow: rgba(0, 0, 0, 0.1);
     }
     html, body {
       margin: 0;
@@ -109,7 +117,7 @@
       width: 100%;
       border: 0;
     }
-    /* 轻提示：浮在内容之上、顶部居中（紧靠标题栏下方，底色取产品 toast 语义色） */
+    /* 轻提示：浮在内容之上、顶部居中（紧靠标题栏下方，底色走主题变量以跟随深浅色） */
     #toast {
       position: absolute;
       left: 50%;
@@ -119,10 +127,10 @@
       padding: 8px 14px;
       border-radius: 10px;
       font-size: 13px;
-      color: #ffffff;
-      background: #33343f;
-      border: 1px solid #41424c;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+      color: var(--toast-fg);
+      background: var(--toast-bg);
+      border: 1px solid var(--toast-border);
+      box-shadow: 0 8px 28px var(--toast-shadow);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -130,7 +138,6 @@
       pointer-events: none;
       transition: opacity 0.18s ease, transform 0.18s ease;
     }
-    html.light #toast { background: #252632; border-color: #252632; }
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     @media (prefers-reduced-motion: reduce) {
       #toast { transition: none; }
