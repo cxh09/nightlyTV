@@ -1206,6 +1206,15 @@ button:disabled{opacity:.55}
   background:transparent;color:var(--dim);font-size:15px;line-height:1;font-weight:400;cursor:pointer}
 .warn .x:hover{color:var(--fg);background:rgba(128,128,128,.14)}
 .warn.on{display:flex}
+/* 自绘滚动条：隐藏原生滚动条，用固定右侧细条 + 可拖拽滑块代替 */
+html{scrollbar-width:none}
+::-webkit-scrollbar{display:none;width:0;height:0}
+.sb{position:fixed;top:8px;right:3px;bottom:8px;width:6px;z-index:99;display:none;touch-action:none}
+.sb i{position:absolute;left:0;top:0;width:6px;border-radius:3px;background:rgba(255,255,255,.26);
+  transition:background .15s}
+.sb:hover i,.sb.dragging i{background:rgba(255,255,255,.5)}
+:root[data-theme="light"] .sb i{background:rgba(22,24,35,.24)}
+:root[data-theme="light"] .sb:hover i,:root[data-theme="light"] .sb.dragging i{background:rgba(22,24,35,.46)}
 </style></head><body>
 <h1>链路对比探针</h1>
 <p class="sub">同一设备、同一时段依次跑 6 条测速（每条 20 秒 / 8 并发）+ 3 条延迟（各 9 次小请求）</p>
@@ -1232,8 +1241,52 @@ button:disabled{opacity:.55}
 
 <button id="go">开始探测（约 130 秒）</button>
 <div class="sub2" id="tot" style="text-align:center;margin-top:10px"></div>
+<div class="sb" id="sb" aria-hidden="true"><i id="sbi"></i></div>
 
 <script>
+/* 自绘滚动条：跟随内容高度/滚动位置，支持点击轨道跳转与拖拽滑块 */
+(function(){
+  var sb=document.getElementById('sb'), th=document.getElementById('sbi');
+  var dragging=false, startY=0, startTop=0;
+  function maxTop(){return Math.max(0, document.documentElement.scrollHeight - innerHeight)}
+  function upd(){
+    var m=maxTop();
+    if(m<=0){ sb.style.display='none'; return }
+    sb.style.display='block';
+    var track=sb.clientHeight;
+    var h=Math.max(36, Math.round(track * innerHeight / (innerHeight + m)));
+    var top=Math.round((document.documentElement.scrollTop / m) * (track - h));
+    th.style.height=h+'px';
+    th.style.transform='translateY('+top+'px)';
+  }
+  addEventListener('scroll',upd,{passive:true});
+  addEventListener('resize',upd);
+  if(window.ResizeObserver) new ResizeObserver(upd).observe(document.body);
+  sb.addEventListener('pointerdown',function(e){
+    e.preventDefault();
+    var track=sb.clientHeight, thH=th.offsetHeight, m=maxTop();
+    var rect=th.getBoundingClientRect(), sbRect=sb.getBoundingClientRect();
+    var y=e.clientY-sbRect.top;
+    var curTop=rect.top-sbRect.top;
+    if(y<curTop || y>curTop+thH){
+      curTop=Math.max(0, Math.min(track-thH, y-thH/2));
+      document.documentElement.scrollTop=(curTop/Math.max(1,track-thH))*m;
+    }
+    startY=e.clientY; startTop=curTop; dragging=true;
+    sb.classList.add('dragging');
+    try{ sb.setPointerCapture(e.pointerId) }catch(err){}
+  });
+  sb.addEventListener('pointermove',function(e){
+    if(!dragging) return;
+    var track=sb.clientHeight, thH=th.offsetHeight, m=maxTop();
+    var top=Math.max(0, Math.min(track-thH, startTop + (e.clientY-startY)));
+    document.documentElement.scrollTop=(top/Math.max(1,track-thH))*m;
+  });
+  function end(){ dragging=false; sb.classList.remove('dragging') }
+  sb.addEventListener('pointerup',end);
+  sb.addEventListener('pointercancel',end);
+  upd();
+})();
 var D=[['http://155.103.157.26/speedtest.mp4','v1','b1','v1s'],
        ['https://static.cxhhh.cn/speedtest.mp4','v2','b2','v2s'],
        ['https://static.cxhhh.cn:8443/speedtest.mp4','v3','b3','v3s'],

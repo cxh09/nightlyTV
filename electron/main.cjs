@@ -306,9 +306,9 @@ app.whenReady().then(() => {
     return true
   })
 
-  // 工具箱：公用浏览器窗口打开服务器配置工具页 /tools（单例，已开则聚焦）
-  ipcMain.handle('window:open-tools', () => {
-    openBrowserWindow('tools', { title: '配置工具', url: `${serverBase}/tools` })
+  // 工具箱：链路对比探针（服务器 /probe，单例，已开则聚焦）
+  ipcMain.handle('window:open-probe', () => {
+    openBrowserWindow('probe', { title: '链路对比探针', url: `${serverBase}/probe` })
     return true
   })
 

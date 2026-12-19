@@ -18,8 +18,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   showWindow: () => ipcRenderer.invoke('window:show'),
   // 云端上传：主进程用独立窗口打开媒体服务器管理台
   openUploadWindow: () => ipcRenderer.invoke('window:open-upload'),
-  // 工具箱：主进程用独立窗口打开服务器配置工具页（标题"配置工具"）
-  openToolsWindow: () => ipcRenderer.invoke('window:open-tools'),
+  // 工具箱：主进程用独立窗口打开链路对比探针（服务器 /probe）
+  openProbeWindow: () => ipcRenderer.invoke('window:open-probe'),
   // 媒体键接管开关 / 订阅主进程下发的硬件媒体键事件
   setMediaKeys: (on) => ipcRenderer.invoke('app:set-media-keys', on),
   onMediaKey: (cb) => ipcRenderer.on('media-key', (_e, action) => cb(action)),

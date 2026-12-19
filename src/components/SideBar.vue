@@ -119,10 +119,28 @@
       <button class="tool" :class="{ active: isDark }" title="深色/浅色模式" @click="$emit('toggle-theme')">
         <SvgIcon :name="isDark ? 'sun' : 'moon'" :size="22" :filled="false" />
       </button>
-      <!-- 工具：独立窗口打开服务器配置工具页 -->
-      <button class="tool" title="工具" @click="openTools">
-        <SvgIcon name="wrench" :size="22" :filled="false" />
-      </button>
+      <!-- 工具：居中弹窗展示工具列表 -->
+      <div class="tools-wrap" ref="toolsWrap">
+        <button class="tool" :class="{ active: popOpen && popKind === 'tools' }" title="工具" @click="togglePop('tools')">
+          <SvgIcon name="menu" :size="22" :filled="false" />
+        </button>
+        <div v-if="popPhase === 'loading' && popKind === 'tools'" class="tp-loading" role="status" aria-label="加载中"></div>
+        <div v-if="popOpen && popKind === 'tools'" class="pop-panel tools-panel">
+          <div class="tl-head">
+            <h2 class="tl-title">工具箱<span class="tl-count">{{ TOOL_ITEMS.length }}</span></h2>
+          </div>
+          <div class="tl-list">
+            <button v-for="t in TOOL_ITEMS" :key="t.key" type="button" class="tl-item" @click="openTool(t.key)">
+              <span class="tl-ico"><SvgIcon :name="t.icon" :size="21" :filled="false" /></span>
+              <span class="tl-meta">
+                <span class="tl-name">{{ t.name }}<span class="tl-badge">{{ t.badge }}</span></span>
+                <span class="tl-desc">{{ t.desc }}</span>
+              </span>
+              <span class="tl-arrow">{{ t.arrow }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </nav>
 </template>
@@ -133,15 +151,28 @@ import { useRoute } from 'vue-router'
 import SvgIcon from './SvgIcon.vue'
 import HistoryPage from './HistoryPage.vue'
 import { timer, startCountdown, applyClock, applyDelay, timerSummary } from '../data/timer'
+import { playerStore } from '../data/playerStore'
 
 defineProps({ isDark: Boolean })
 defineEmits(['toggle-theme'])
 
 const route = useRoute()
 
-// 工具按钮：主进程新窗口打开"配置工具"（服务器 /tools）
-function openTools() {
-  window.electronAPI?.openToolsWindow?.()
+// 工具列表（本地渲染，对应服务器 /tools 页的几个入口）
+const TOOL_ITEMS = [
+  { key: 'probe', name: '链路对比探针', badge: '网络', desc: '六路径测速与延迟，定位限速层级', icon: 'toolProbe', arrow: '→' },
+  { key: 'media', name: '媒体库', badge: '存储', desc: '上传预览与管理媒体文件', icon: 'toolStorage', arrow: '→' },
+]
+function openTool(key) {
+  closePop()
+  const api = window.electronAPI
+  if (key === 'probe') {
+    if (api?.openProbeWindow) api.openProbeWindow()
+    else window.open('/probe', '_blank')
+  } else if (key === 'media') {
+    if (api?.openUploadWindow) api.openUploadWindow()
+    else window.open('/', '_blank')
+  }
 }
 
 // 定时播放：三种方式——固定时刻 / 相对延时 / 快捷倒计时（都只触发一次）
@@ -195,6 +226,7 @@ const summary = computed(() => timerSummary(nowTick.value))
 // 侧栏弹层（观看历史 / 定时播放）共用一套分阶段状态：点图标先出遮罩 + 居中 loading，0.5s 后展开面板
 const timerWrap = ref(null)
 const histWrap = ref(null)
+const toolsWrap = ref(null)
 const popPhase = ref('closed') // closed 收起 | loading 遮罩+加载中 | open 面板已展开
 const popKind = ref(null) // 'history' | 'timer'
 const popOpen = computed(() => popPhase.value === 'open')
@@ -227,10 +259,14 @@ watch(popPhase, (phase) => {
 })
 // 切页（历史续播进播放器、定时详情页等）后自动收起弹层
 watch(() => route.path, closePop)
+// 同页从观看历史点选条目（播放列表被替换）时也收起历史弹层
+watch(() => playerStore.playlist, () => {
+  if (popKind.value === 'history') closePop()
+})
 // 点弹层内部（含所属按钮）不关闭；其余区域与遮罩一律收起
 function onDocDown(e) {
   if (popPhase.value === 'closed') return
-  if (timerWrap.value?.contains(e.target) || histWrap.value?.contains(e.target)) return
+  if (timerWrap.value?.contains(e.target) || histWrap.value?.contains(e.target) || toolsWrap.value?.contains(e.target)) return
   closePop()
 }
 
@@ -375,7 +411,8 @@ const mainNav = [
 
 /* 侧栏弹层通用：fixed 脱离侧栏裁切，全屏居中弹出 */
 .timer-wrap,
-.hist-wrap { display: flex; }
+.hist-wrap,
+.tools-wrap { display: flex; }
 .pop-panel {
   position: fixed;
   z-index: 60;
@@ -566,4 +603,94 @@ const mainNav = [
 }
 .tp-switch input:checked + .tp-knob { background: var(--color-primary); }
 .tp-switch input:checked + .tp-knob::after { transform: translateX(18px); }
+
+/* 工具箱弹窗：尺寸/留白/标题/列表行与观看历史面板保持一致 */
+.tools-panel {
+  width: min(620px, calc(100vw - 160px));
+  max-height: min(680px, calc(100vh - 120px));
+  padding: 16px 18px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+}
+.tl-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.tl-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text-t1);
+  margin: 0;
+}
+.tl-count {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-text-t3);
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: var(--color-secondary-default);
+}
+.tl-list { display: flex; flex-direction: column; gap: 4px; }
+.tl-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--color-text-t1);
+  background: transparent;
+  border: none;
+  transition: background 0.15s;
+}
+.tl-item:hover { background: var(--color-fill-hover); }
+.tl-ico {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+.tl-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.tl-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-t1);
+}
+.tl-badge {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-text-t3);
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--color-secondary-default);
+}
+.tl-desc {
+  font-size: 12px;
+  color: var(--color-text-t3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tl-arrow {
+  flex-shrink: 0;
+  width: 28px;
+  text-align: center;
+  color: var(--color-text-t3);
+  font-size: 16px;
+  transition: color 0.15s;
+}
+.tl-item:hover .tl-arrow { color: var(--color-text-t0); }
 </style>

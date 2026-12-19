@@ -58,7 +58,8 @@ import SvgIcon from './SvgIcon.vue'
 import { playerStore, mediaUrl, saveSession, PLAYBACK_MEMORY_KEY } from '../data/playerStore'
 import { settings } from '../data/settings'
 import { playbackHandle } from '../data/timer'
-import { recordPlayback, markWatched } from '../data/history'
+import { recordPlayback, markWatched, historyMap, setHistoryThumb } from '../data/history'
+import { captureFrame } from '../utils/thumb'
 
 const props = defineProps({ isDark: Boolean })
 
@@ -121,6 +122,44 @@ if (typeof memory.positions !== 'object' || !memory.positions) memory.positions 
 
 const memKey = () => currentItem.value?.cloudKey || currentItem.value?.path || ''
 
+// 从当前播放画面直接抓一帧小封面（本地 media 协议可读；云端跨域污染时抛异常返回 null）
+function grabCurrentFrame() {
+  const v = art?.video
+  if (!v || !v.videoWidth || !v.videoHeight) return null
+  try {
+    const W = 160
+    const H = 90
+    const c = document.createElement('canvas')
+    c.width = W
+    c.height = H
+    const ctx = c.getContext('2d')
+    const s = Math.max(W / v.videoWidth, H / v.videoHeight)
+    const w = v.videoWidth * s
+    const h = v.videoHeight * s
+    ctx.drawImage(v, (W - w) / 2, (H - h) / 2, w, h)
+    return c.toDataURL('image/jpeg', 0.55)
+  } catch {
+    return null
+  }
+}
+
+const thumbTried = new Set()
+// 保存历史时补抓封面：已有则跳过；每个条目每会话只尝试一次，避免失败后反复重试
+function ensureHistoryThumb(key, url) {
+  if (!key || historyMap[key]?.thumb || thumbTried.has(key)) return
+  const direct = grabCurrentFrame()
+  if (direct) {
+    thumbTried.add(key)
+    setHistoryThumb(key, direct)
+    return
+  }
+  if (!url) return
+  thumbTried.add(key)
+  captureFrame(url, 1, 160, 90, 0.55).then((t) => {
+    if (t) setHistoryThumb(key, t)
+  })
+}
+
 function saveMemory() {
   const v = art?.video
   const key = memKey()
@@ -138,6 +177,8 @@ function saveMemory() {
       pos: v.currentTime,
       duration: v.duration,
     })
+    // 同一时刻把封面存进历史条目，历史列表可直接显示缩略图
+    ensureHistoryThumb(key, currentUrl.value)
   }
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(memory))
@@ -420,6 +461,27 @@ watch(currentUrl, (url, oldUrl) => {
   if (art && hasList.value) art.switchUrl(url)
   if (oldUrl) switchAmbient(url)
 })
+
+// 同路由下切换条目（如从观看历史弹窗点选新视频）：播放列表被替换时切到对应条目
+watch(
+  () => playerStore.playlist,
+  async (list, oldList) => {
+    if (!art || !list?.length) return
+    const next = Math.min(playerStore.startIndex || 0, Math.max(list.length - 1, 0))
+    playerStore.startIndex = 0
+    const prevItem = oldList?.[index.value]
+    const item = list[next]
+    const sameItem =
+      next === index.value &&
+      prevItem && item &&
+      (prevItem.cloudKey || prevItem.path) === (item.cloudKey || item.path)
+    if (sameItem) return
+    index.value = next
+    loadFailed.value = false
+    const url = await refreshUrl()
+    if (!url) loadFailed.value = true
+  },
+)
 
 // 同步当前播放标题到标题栏（供频谱与“正在播放”展示）
 watch(

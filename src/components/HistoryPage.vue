@@ -13,7 +13,8 @@
     <ul v-else class="rows">
       <li v-for="h in items" :key="h.key" class="row" @click="resume(h)">
         <div class="thumb">
-          <SvgIcon name="play" :size="20" />
+          <img v-if="h.thumb" class="thumb-img" :src="h.thumb" alt="" />
+          <SvgIcon v-else name="play" :size="20" />
         </div>
         <div class="meta">
           <div class="name" :title="h.name">{{ h.name || '未命名视频' }}</div>
@@ -154,6 +155,13 @@ function onClear() {
   justify-content: center;
   color: #fff;
   background: linear-gradient(135deg, #2b2f3a, #1a1d24);
+  overflow: hidden;
+}
+.thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .meta { flex: 1; min-width: 0; }
 .name {

@@ -30,7 +30,7 @@ function persist() {
 }
 
 // 播放过程中记录断点（暂停/切条/落盘时调用）
-export function recordPlayback({ key, name, cloudKey, path, pos, duration }) {
+export function recordPlayback({ key, name, cloudKey, path, pos, duration, thumb }) {
   if (!key || !duration) return
   const prev = historyMap[key]
   historyMap[key] = {
@@ -41,9 +41,18 @@ export function recordPlayback({ key, name, cloudKey, path, pos, duration }) {
     pos: Math.max(0, Math.floor(pos)),
     duration: Math.floor(duration),
     watched: isFinished(pos, duration),
+    thumb: thumb || prev?.thumb || null,
     updatedAt: Date.now(),
   }
   trim()
+  persist()
+}
+
+// 回填/更新历史条目的封面（小尺寸 JPEG dataURL）
+export function setHistoryThumb(key, thumb) {
+  const h = historyMap[key]
+  if (!h || !thumb || h.thumb) return
+  h.thumb = thumb
   persist()
 }
 
