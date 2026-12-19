@@ -33,7 +33,25 @@
       <div v-if="stopConfirm" class="stop-mask">
         <div class="stop-dialog">
           <div class="stop-title">定时播放结束，{{ stopConfirm.action === 'shutdown' ? '即将关机' : '即将关闭程序' }}</div>
-          <button type="button" class="stop-cancel" @click="cancelStopConfirm">取消（{{ stopConfirm.remain }}s）</button>
+          <button v-if="!lockOpen" type="button" class="stop-cancel" @click="requestCancel">取消（{{ stopConfirm.remain }}s）</button>
+          <form v-else class="lock-form" @submit.prevent="confirmLock">
+            <div class="lock-desc">取消需验证「学生锁」</div>
+            <input
+              ref="lockInputEl"
+              v-model="lockInput"
+              class="lock-input"
+              type="password"
+              inputmode="numeric"
+              maxlength="6"
+              autocomplete="off"
+              placeholder="输入 6 位数字密码"
+            />
+            <div v-if="lockErr" class="lock-err">{{ lockErr }}</div>
+            <div class="lock-actions">
+              <button type="button" class="stop-cancel" @click="backToCountdown">返回</button>
+              <button type="submit" class="lock-ok">确认取消</button>
+            </div>
+          </form>
         </div>
       </div>
     </Transition>
@@ -41,7 +59,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SideBar from './components/SideBar.vue'
 import TitleBar from './components/TitleBar.vue'
@@ -125,6 +143,16 @@ function startScheduledPlayback() {
   else router.push('/recommend')
 }
 
+// 定时到点且动作为“播完当前视频关机”时置真：等当前视频自然播完再直接关机
+let endShutdownPending = false
+
+// 当前视频自然播完 → 若在等待“播完关机”，直接执行关机
+function onPlayerEnded() {
+  if (!endShutdownPending) return
+  endShutdownPending = false
+  api?.shutdownSystem?.()
+}
+
 // 1 秒轮询：startAt / stopAt 到点各自消费一次，两者都耗尽即自动关闭开关（不隔天重复）
 function timerTick() {
   if (!timer.enabled) return
@@ -135,8 +163,14 @@ function timerTick() {
   }
   if (timer.stopAt && now >= timer.stopAt) {
     timer.stopAt = 0
-    playbackHandle.pause?.()
-    if (timer.afterStop === 'close' || timer.afterStop === 'shutdown') openStopConfirm(timer.afterStop)
+    if (timer.afterStop === 'end-shutdown') {
+      // 正在播放：不打断，等当前视频播完再直接关机；没有播放任务则立即关机
+      if (playbackHandle.isPlaying?.()) endShutdownPending = true
+      else api?.shutdownSystem?.()
+    } else {
+      playbackHandle.pause?.()
+      if (timer.afterStop === 'close' || timer.afterStop === 'shutdown') openStopConfirm(timer.afterStop)
+    }
   }
   if (!timer.startAt && !timer.stopAt) timer.enabled = false
 }
@@ -147,18 +181,29 @@ const STOP_COUNTDOWN_S = 30
 const stopConfirm = ref(null) // { action: 'close' | 'shutdown', remain: 秒 }
 let confirmIv = null
 
+// 取消关机/关闭程序需验证「学生锁」密码；验证界面打开期间暂停倒计时
+const LOCK_PASSWORD = '075627'
+const lockOpen = ref(false)
+const lockInput = ref('')
+const lockErr = ref('')
+const lockInputEl = ref(null)
+
 function openStopConfirm(action) {
   api?.showWindow?.() // 托盘隐藏状态下先把窗口唤回，用户才能看到并取消
   clearInterval(confirmIv)
+  lockOpen.value = false
+  lockInput.value = ''
+  lockErr.value = ''
   stopConfirm.value = { action, remain: STOP_COUNTDOWN_S }
   confirmIv = setInterval(() => {
-    if (!stopConfirm.value) return
+    if (!stopConfirm.value || lockOpen.value) return
     stopConfirm.value.remain -= 1
     if (stopConfirm.value.remain <= 0) execStopAction()
   }, 1000)
 }
 function execStopAction() {
   clearInterval(confirmIv)
+  lockOpen.value = false
   const action = stopConfirm.value?.action
   stopConfirm.value = null
   if (action === 'close') api?.quitApp?.()
@@ -166,7 +211,27 @@ function execStopAction() {
 }
 function cancelStopConfirm() {
   clearInterval(confirmIv)
+  lockOpen.value = false
   stopConfirm.value = null // 仅取消动作，播放保持已暂停，可手动恢复
+}
+function requestCancel() {
+  lockOpen.value = true
+  lockInput.value = ''
+  lockErr.value = ''
+  nextTick(() => lockInputEl.value?.focus())
+}
+function backToCountdown() {
+  lockOpen.value = false
+  lockErr.value = ''
+}
+function confirmLock() {
+  if (lockInput.value.trim() !== LOCK_PASSWORD) {
+    lockErr.value = '密码错误'
+    lockInput.value = ''
+    nextTick(() => lockInputEl.value?.focus())
+    return
+  }
+  cancelStopConfirm()
 }
 
 // 托盘模式开关同步主进程：启动即推送设置值，改动实时生效
@@ -285,6 +350,7 @@ onMounted(() => {
   else root.removeAttribute('dark')
   document.body.setAttribute('theme-mode', isDark.value ? 'dark' : 'light')
   syncOverlay(isDark.value)
+  playbackHandle.onEnded = onPlayerEnded
   timerIv = setInterval(timerTick, 1000)
   timerTick()
   schedulePrefetch()
@@ -292,6 +358,7 @@ onMounted(() => {
 onUnmounted(() => {
   clearInterval(timerIv)
   clearInterval(confirmIv)
+  if (playbackHandle.onEnded === onPlayerEnded) playbackHandle.onEnded = null
 })
 </script>
 
@@ -366,6 +433,35 @@ onUnmounted(() => {
   transition: background 0.15s;
 }
 .stop-cancel:hover { background: var(--color-secondary-hover); }
+/* 学生锁验证 */
+.lock-form { display: flex; flex-direction: column; gap: 8px; }
+.lock-desc { font-size: 13px; color: var(--color-text-t2, var(--color-text-t3)); }
+.lock-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  letter-spacing: 2px;
+  color: var(--color-text-t0);
+  background: var(--color-bg-b2, var(--color-secondary-default));
+  border: 1px solid var(--color-line-l3);
+  outline: none;
+}
+.lock-input:focus { border-color: var(--color-primary); }
+.lock-err { font-size: 12px; color: #ff4c13; }
+.lock-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.lock-actions .stop-cancel { align-self: auto; margin-top: 0; }
+.lock-ok {
+  padding: 7px 18px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #fff;
+  background: var(--color-primary);
+  border: 1px solid var(--color-primary);
+  transition: opacity 0.15s;
+}
+.lock-ok:hover { opacity: 0.88; }
 /* 非播放器页：内容装进灰底圆角容器，边距对齐播放器容器（上/右/下 10~14px，左 0） */
 .content.panel {
   height: calc(100% - 20px);

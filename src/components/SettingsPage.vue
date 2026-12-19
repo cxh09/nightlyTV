@@ -16,6 +16,16 @@
       </div>
       <div class="row">
         <div class="info">
+          <div class="name">播放完结束</div>
+          <div class="desc">当前视频播放结束后直接结束播放，不自动播放下一条或重播</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" v-model="settings.pauseOnEnd" />
+          <span class="track"></span>
+        </label>
+      </div>
+      <div class="row">
+        <div class="info">
           <div class="name">倍速模式</div>
           <div class="desc">决定视频播放时采用的倍速方式</div>
         </div>

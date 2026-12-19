@@ -403,9 +403,15 @@ function createPlayer() {
     saveMemory() // 暂停即落盘，不丢进度
   })
   art.on('video:seeked', syncAmbient)
-  // 播完：视频集自动进下一条，末尾/demo 重播；先标记当前条已看完
+  // 播完：先标记当前条已看完；通知定时调度器；设置为“播放完结束”则直接结束播放
   art.on('video:ended', () => {
     markWatched(memKey())
+    playbackHandle.onEnded?.()
+    if (settings.pauseOnEnd) {
+      playerStore.playing = false
+      pauseAmbient()
+      return
+    }
     if (index.value < total.value - 1) {
       go(1)
     } else {
@@ -580,6 +586,7 @@ onMounted(async () => {
   playbackHandle.toggleMute = () => {
     if (art) art.muted = !art.muted
   }
+  playbackHandle.isPlaying = () => !!art && !art.video.paused && !art.video.ended
   pageEl.value?.focus()
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('mousedown', onDocMousedown)
@@ -599,6 +606,7 @@ onBeforeUnmount(() => {
   playbackHandle.prev = null
   playbackHandle.volumeStep = null
   playbackHandle.toggleMute = null
+  playbackHandle.isPlaying = null
   playerStore.nowPlaying = ''
   playerStore.playing = false
   window.removeEventListener('keydown', onKeydown)

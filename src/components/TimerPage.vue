@@ -129,6 +129,7 @@
           <button class="seg" :class="{ active: timer.afterStop === 'none' }" @click="timer.afterStop = 'none'">保持原样</button>
           <button class="seg" :class="{ active: timer.afterStop === 'close' }" @click="timer.afterStop = 'close'">关闭程序</button>
           <button class="seg" :class="{ active: timer.afterStop === 'shutdown' }" @click="timer.afterStop = 'shutdown'">关机</button>
+          <button class="seg" :class="{ active: timer.afterStop === 'end-shutdown' }" @click="timer.afterStop = 'end-shutdown'">播完当前视频关机</button>
         </div>
       </div>
     </section>

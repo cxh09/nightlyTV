@@ -4,7 +4,7 @@
 ; 版本需与 package.json 保持一致，升级时同步修改 MyAppVersion
 
 #define MyAppName "晚间新闻"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.3.0"
 #define MyAppExeName "晚间新闻.exe"
 #define MyAppPublisher "local"
 

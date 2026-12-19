@@ -11,7 +11,7 @@ const DEFAULTS = {
   mode: 'countdown',   // clock 固定时刻 | delay 相对延时 | countdown 快捷倒计时
   startAt: 0,          // 开始播放的时间戳(ms)；0 = 不控制开始
   stopAt: 0,           // 结束播放的时间戳(ms)；0 = 不控制结束
-  afterStop: 'none',   // 停止后动作：none 保持原样 | close 关闭程序 | shutdown 关机
+  afterStop: 'none',   // 停止后动作：none 保持原样 | close 关闭程序 | shutdown 关机 | end-shutdown 播完当前视频关机
   clockStart: '22:00', // 固定时刻：开始 HH:MM
   clockStop: '23:30',  // 固定时刻：结束 HH:MM（早于开始视为跨午夜的次日）
   delayMin: 30,        // 相对延时：多少分钟后开始
@@ -163,4 +163,6 @@ export const playbackHandle = {
   prev: null,
   volumeStep: null,
   toggleMute: null,
+  isPlaying: null, // 当前是否有视频正在播放
+  onEnded: null,   // 当前视频自然播完时回调（供“播完当前视频关机”）
 }

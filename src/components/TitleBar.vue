@@ -25,7 +25,7 @@ import { timer } from '../data/timer'
 import SvgIcon from './SvgIcon.vue'
 
 // 定时播放运行中时，在“正在播放”右侧展示时间胶囊：未到开始时间提示多久起播，之后提示多久停止
-const ACTION_LABEL = { none: '', close: '并关闭程序', shutdown: '并关机' }
+const ACTION_LABEL = { none: '', close: '并关闭程序', shutdown: '并关机', 'end-shutdown': '并播完当前视频关机' }
 const nowTick = ref(Date.now())
 let tickIv = null
 onMounted(() => {

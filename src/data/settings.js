@@ -6,6 +6,7 @@ const KEY = 'evening-news:settings'
 
 const DEFAULTS = {
   resume: true,          // 断点续播
+  pauseOnEnd: false,     // 播放完当前视频后结束播放（不自动切下一条/重播）
   rateMode: 'off',       // 倍速模式：off=不开倍速(恒 1x) / manual=手动固定档 / smart=智能按时长
   defaultRate: 1,        // 手动模式下的固定倍速档位（仅 rateMode==='manual' 生效）
   defaultVolume: 60,     // 默认音量（0-100，播放器按 /100 使用）

@@ -105,6 +105,7 @@
             <label class="tp-opt"><input type="radio" value="none" v-model="timer.afterStop" /><span>保持原样</span></label>
             <label class="tp-opt"><input type="radio" value="close" v-model="timer.afterStop" /><span>关闭程序</span></label>
             <label class="tp-opt"><input type="radio" value="shutdown" v-model="timer.afterStop" /><span>关机</span></label>
+            <label class="tp-opt"><input type="radio" value="end-shutdown" v-model="timer.afterStop" /><span>播完当前视频关机</span></label>
           </div>
           <div v-if="timer.enabled" class="tp-note">需保持程序运行（可开启托盘）</div>
           <router-link class="tp-more" to="/timer" @click="closePop">定时详情页</router-link>
